@@ -11,6 +11,11 @@
 . /lib/functions.sh
 
 # --- Locate the user-data partition --------------------------------------
+# Stock user data lives on an LVM logical volume (vg1-lv1 on /dev/sda8), so
+# activate the volume group first — otherwise the logical volume has no block
+# device and `block info` cannot see it.
+vgchange -ay >/dev/null 2>&1 || lvm vgchange -ay >/dev/null 2>&1 || true
+
 # `block info` prints one line per device:  /dev/sdXN: TYPE="..." UUID="..."
 # Pick the largest matching partition so we mount the data volume rather than
 # a small boot/root partition.

@@ -1,9 +1,9 @@
 # Seagate Central NAS — Modern OpenWrt Firmware
 
 Modern firmware for the **Seagate Central 1-bay NAS** (serial <PRIVATE_DEVICE_SERIAL>), built on
-the **Cavium ECONA CNS3420** SoC (dual-core ARM1176/ARMv6K SMP). It replaces the
-ancient stock Linux 2.6.25 with **OpenWrt 25.12** (kernel 6.12) on the `generic`
-target plus a community-style CNS3XXX board port.
+the **Cavium ECONA CNS3420** SoC (dual-core ARM1176JZF-S, ARMv6 SMP). It
+replaces the stock Linux 5.14 firmware with **OpenWrt 25.12** (kernel 6.12) on
+the `generic` target plus a community-style CNS3XXX board port.
 
 ## Features
 

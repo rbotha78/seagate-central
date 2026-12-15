@@ -12,20 +12,32 @@ data is preserved across the upgrade.
 - **Match stock boot.** u-boot must be able to load the new uImage from the
   slot it selects via `current_kernel`.
 
-## Stock layout *(verify with `tools/discover-stock.sh`)*
+## Stock layout (confirmed via `tools/discover-stock.sh`)
 
-The stock disk is expected to contain, at minimum:
+The stock 2 TB disk (Seagate Video ST2000VM003, 4K physical sectors) is
+partitioned as follows:
 
-| Area | Purpose | Touched by upgrade? |
-|---|---|---|
-| Boot slot A | uImage kernel (slot A) | only if A is inactive |
-| Boot slot B | uImage kernel (slot B) | only if B is inactive |
-| Rootfs | stock root filesystem | replaced in the inactive slot |
-| Data | user files | **never** |
+| Partition | Size | Stock purpose | Touched by upgrade? |
+|---|---|---|---|
+| `/dev/sda1` | 10 MB | Boot slot A (uImage kernel) | only if A is inactive |
+| `/dev/sda2` | 10 MB | Boot slot B (uImage kernel) | only if B is inactive |
+| `/dev/sda3` | 512 MB | **Root filesystem** (`root=/dev/sda3`, ext4) | replaced (new rootfs) |
+| `/dev/sda4` | 512 MB | Spare / reserved | no |
+| `/dev/sda5` | 512 MB | Config (`/usr/config`) | no |
+| `/dev/sda6` | 512 MB | Swap | no |
+| `/dev/sda7` | 512 MB | Update staging (`/Update`) | no |
+| `/dev/sda8` | ~928 GB | **User data** — LVM `vg1-lv1` → `/Data`, `/shares/*` | **never** |
 
-Exact partition numbers/offsets must be confirmed from `fdisk -l` / `blkid`
-output captured by `tools/discover-stock.sh`. Adjust the `SLOT_*` / `ROOTFS_DEV`
-variables in `scripts/install-on-device.sh` to match.
+The A/B model is **kernel-only**: `current_kernel` (`kernel1`/`kernel2`)
+selects the boot slot (sda1/sda2); the rootfs (sda3) is a single shared
+partition. The installer writes the new kernel to the *inactive* slot and the
+new rootfs to sda3, leaving sda4–sda8 (including the LVM data volume) intact.
+Because sda3 is the live root, the installer's full-disk `dd` backup is the
+rollback safety net.
+
+> **LVM note:** user data lives on an LVM logical volume (`vg1-lv1` on
+> `/dev/sda8`), not a plain partition. The firmware includes `lvm2` and the
+> first-boot script activates the volume group (`vgchange -ay`) before mounting.
 
 ## New layout (OpenWrt)
 
@@ -33,8 +45,9 @@ The new firmware reuses the stock A/B boot model:
 
 - **Kernel:** uImage (zImage wrapped for u-boot), load/entry `0x20008000`.
 - **Rootfs:** OpenWrt squashfs (default) or ext4, per the image profile.
-- **Data partition:** unchanged; mounted at `/srv/data` by the first-boot
-  uci-defaults script and exported as the SMB share.
+- **Data partition:** unchanged — the stock LVM volume (`vg1-lv1` on
+  `/dev/sda8`) is activated (`vgchange -ay`) and mounted at `/srv/data` by the
+  first-boot uci-defaults script, then exported as the SMB share.
 
 ## Data preservation
 

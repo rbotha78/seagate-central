@@ -5,3 +5,6 @@ build/
 out/
 *.img
 *.bin
+
+# Raw per-device discovery captures (keep curated .md docs, ignore logs)
+docs/*.log

@@ -34,7 +34,7 @@ define Device/seagate-central
 		dropbear \
 		samba4-server \
 		avahi-daemon avahi-autoipd avahi-utils \
-		usbutils rsync block-mount \
+		usbutils rsync block-mount lvm2 \
 		kmod-usb-storage kmod-usb-storage-uas \
 		kmod-fs-ext4 kmod-fs-vfat kmod-fs-ntfs3 kmod-fs-exfat \
 		smartmontools hdparm usb-modeswitch wireless-tools curl
