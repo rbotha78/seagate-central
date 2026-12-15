@@ -1,0 +1,132 @@
+#!/bin/sh
+# 10-seagate-central: first-boot setup for the Seagate Central NAS.
+# Runs once from /etc/uci-defaults during firstboot, right after 10-fstab
+# (block detect).  It:
+#   - mounts the user-data partition at /srv/data (preserving existing files)
+#   - creates an SMB/CIFS share on /srv/data (samba4)
+#   - enables Avahi (Bonjour/mDNS) so the share is discoverable
+#   - sets a friendly hostname for mDNS
+#   - installs a USB hotplug backup job (rsync /srv/data -> attached USB disk)
+
+. /lib/functions.sh
+
+# --- Locate the user-data partition --------------------------------------
+# `block info` prints one line per device:  /dev/sdXN: TYPE="..." UUID="..."
+# Pick the largest matching partition so we mount the data volume rather than
+# a small boot/root partition.
+DATA_PICK=$(
+    block info 2>/dev/null |
+    awk '{
+        dev=$1; sub(/:$/, "", dev)
+        if (match($0, /TYPE="[^"]+"/)) {
+            t=substr($0, RSTART+6, RLENGTH-7)
+            if (t ~ /^(ext2|ext3|ext4|xfs|btrfs|ntfs|vfat|f2fs)$/)
+                print dev, t
+        }
+    }' |
+    while read -r dev fstype; do
+        [ -b "$dev" ] || continue
+        part=$(basename "$dev")
+        disk=$(printf '%s' "$part" | sed 's/[0-9]*$//; s/p$//')
+        if [ "$part" = "$disk" ]; then
+            size=$(cat "/sys/block/$disk/size" 2>/dev/null || echo 0)
+        else
+            size=$(cat "/sys/block/$disk/$part/size" 2>/dev/null || echo 0)
+        fi
+        printf '%s %s %s\n' "$size" "$dev" "$fstype"
+    done |
+    sort -rn | head -1
+)
+DATA_DEV=$(printf '%s' "$DATA_PICK" | awk '{print $2}')
+DATA_FSTYPE=$(printf '%s' "$DATA_PICK" | awk '{print $3}')
+
+# Ensure the mount point exists even if no partition is detected, so the SMB
+# share always has a target.
+mkdir -p /srv/data
+
+# --- Mount the user-data partition at /srv/data --------------------------
+if [ -n "$DATA_DEV" ]; then
+    uci -q batch <<EOF
+set fstab.user_data=mount
+set fstab.user_data.target='/srv/data'
+set fstab.user_data.device='$DATA_DEV'
+set fstab.user_data.fstype='$DATA_FSTYPE'
+set fstab.user_data.enabled='1'
+set fstab.user_data.options='rw,noatime'
+EOF
+
+    # Avoid a duplicate mount: block detect (10-fstab) may already have added
+    # an entry for the same partition.  Keep only the /srv/data one.
+    i=0
+    while [ "$i" -lt 32 ]; do
+        sec="fstab.@mount[$i]"
+        uci -q get "$sec" >/dev/null 2>&1 || break
+        dev=$(uci -q get "$sec.device" 2>/dev/null | tr -d "\"'")
+        tgt=$(uci -q get "$sec.target" 2>/dev/null | tr -d "\"'")
+        if [ "$dev" = "$DATA_DEV" ] && [ "$tgt" != "/srv/data" ]; then
+            uci -q set "$sec.enabled=0"
+        fi
+        i=$((i+1))
+    done
+fi
+
+# --- SMB share on the data partition (samba4) ----------------------------
+uci -q batch <<EOF
+set samba4.data=sambashare
+set samba4.data.name='Data'
+set samba4.data.path='/srv/data'
+set samba4.data.guest_ok='yes'
+set samba4.data.read_only='no'
+set samba4.data.browseable='yes'
+set samba4.data.create_mask='0664'
+set samba4.data.dir_mask='0775'
+EOF
+
+# --- Friendly hostname for mDNS/Bonjour ----------------------------------
+# avahi publishes the system hostname; config_generate (preinit) has already
+# created the system section.
+uci -q set system.@system[-1].hostname='seagate-central'
+
+# --- USB backup: rsync /srv/data -> attached USB disk on insert ----------
+mkdir -p /etc/hotplug.d/block
+cat > /etc/hotplug.d/block/40-seagate-backup <<'HOTPLUG'
+#!/bin/sh
+# Trigger a backup rsync when a new block device (e.g. a USB disk) is added.
+[ "$ACTION" = "add" ] || exit 0
+case "$DEVNAME" in
+    sd*|nvme*|mmcblk*)
+        logger -t seagate-backup "block device $DEVNAME added, scheduling backup"
+        /usr/bin/usb-backup.sh &
+        ;;
+esac
+HOTPLUG
+chmod +x /etc/hotplug.d/block/40-seagate-backup
+
+cat > /usr/bin/usb-backup.sh <<'BACKUP'
+#!/bin/sh
+# Back up /srv/data to the first attached USB/removable disk (rsync).
+LOCK=/var/lock/seagate-backup.lock
+[ -f "$LOCK" ] && exit 0
+touch "$LOCK"
+trap 'rm -f "$LOCK"' EXIT
+
+SRC=/srv/data/
+# First mount under /mnt or /media backed by a block device.  The data volume
+# lives at /srv/data and OS partitions at /, so these are external disks.
+DST=$(awk '$2 ~ /^\/(mnt|media)\// && $1 ~ /^\/dev\// {print $2; exit}' /proc/mounts)
+[ -d "$SRC" ] && [ -n "$DST" ] || exit 0
+mkdir -p "$DST/backup"
+rsync -a --delete "$SRC" "$DST/backup/"
+logger -t seagate-backup "backup to $DST/backup finished"
+BACKUP
+chmod +x /usr/bin/usb-backup.sh
+
+# --- Enable and start services -------------------------------------------
+/etc/init.d/fstab enable
+/etc/init.d/fstab start
+/etc/init.d/samba4 enable
+/etc/init.d/samba4 start
+/etc/init.d/avahi-daemon enable
+/etc/init.d/avahi-daemon start
+
+exit 0

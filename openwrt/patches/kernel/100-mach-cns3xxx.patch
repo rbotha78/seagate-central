@@ -1,0 +1,4781 @@
+diff --git a/arch/arm/Kconfig b/arch/arm/Kconfig
+index 51c6b2db9..587986a6d 100644
+--- a/arch/arm/Kconfig
++++ b/arch/arm/Kconfig
+@@ -123,6 +123,7 @@ config ARM
+ 	select HAVE_NMI
+ 	select HAVE_OPTPROBES if !THUMB2_KERNEL
+ 	select HAVE_PAGE_SIZE_4KB
++	select HAVE_PAGE_SIZE_64KB
+ 	select HAVE_PCI if MMU
+ 	select HAVE_PERF_EVENTS
+ 	select HAVE_PERF_REGS
+@@ -373,6 +374,8 @@ source "arch/arm/mach-berlin/Kconfig"
+ 
+ source "arch/arm/mach-clps711x/Kconfig"
+ 
++source "arch/arm/mach-cns3xxx/Kconfig"
++
+ source "arch/arm/mach-davinci/Kconfig"
+ 
+ source "arch/arm/mach-digicolor/Kconfig"
+@@ -1046,6 +1049,7 @@ config PAGE_OFFSET
+ 	default PHYS_OFFSET if !MMU
+ 	default 0x40000000 if VMSPLIT_1G
+ 	default 0x80000000 if VMSPLIT_2G
++	default 0xA0000000 if CNS3XXX_HIGH_PHYS_OFFSET
+ 	default 0xB0000000 if VMSPLIT_3G_OPT
+ 	default 0xC0000000
+ 
+@@ -1054,6 +1058,7 @@ config KASAN_SHADOW_OFFSET
+ 	depends on KASAN
+ 	default 0x1f000000 if PAGE_OFFSET=0x40000000
+ 	default 0x5f000000 if PAGE_OFFSET=0x80000000
++	default 0x7f000000 if PAGE_OFFSET=0xA0000000
+ 	default 0x9f000000 if PAGE_OFFSET=0xC0000000
+ 	default 0x8f000000 if PAGE_OFFSET=0xB0000000
+ 	default 0xffffffff
+diff --git a/arch/arm/Makefile b/arch/arm/Makefile
+index dee8c9fe2..0850c709d 100644
+--- a/arch/arm/Makefile
++++ b/arch/arm/Makefile
+@@ -180,6 +180,7 @@ machine-$(CONFIG_ARCH_AXXIA)		+= axxia
+ machine-$(CONFIG_ARCH_BCM)		+= bcm
+ machine-$(CONFIG_ARCH_BERLIN)		+= berlin
+ machine-$(CONFIG_ARCH_CLPS711X)		+= clps711x
++machine-$(CONFIG_ARCH_CNS3XXX)		+= cns3xxx
+ machine-$(CONFIG_ARCH_DAVINCI)		+= davinci
+ machine-$(CONFIG_ARCH_DIGICOLOR)	+= digicolor
+ machine-$(CONFIG_ARCH_DOVE)		+= dove
+diff --git a/arch/arm/mach-cns3xxx/Kconfig b/arch/arm/mach-cns3xxx/Kconfig
+new file mode 100644
+index 000000000..90b2d4157
+--- /dev/null
++++ b/arch/arm/mach-cns3xxx/Kconfig
+@@ -0,0 +1,70 @@
++# SPDX-License-Identifier: GPL-2.0
++menuconfig ARCH_CNS3XXX
++	bool "Cavium Networks CNS3XXX family"
++	depends on ARCH_MULTI_V6
++	depends on ATAGS
++        select CPU_V6K
++        select ARM_HAS_SG_CHAIN
++        select HAVE_ARM_SCU if SMP
++        select HAVE_ARM_TWD
++        select HAVE_SMP
++        select FIQ
++        select TIMER_OF
++        select COMMON_CLK
++        select GENERIC_IRQ_MULTI_HANDLER
++        select SPARSE_IRQ
++        select MIGHT_HAVE_CACHE_L2X0
++        select MIGHT_HAVE_PCI
++        select USE_OF
++        select OF_DYNAMIC
++        select GENERIC_IRQ_CHIP
++	select ARM_GIC
++	help
++	  Support for Cavium Networks CNS3XXX platform.
++
++if ARCH_CNS3XXX
++
++config MACH_CNS3420VB
++	bool "Support for CNS3420 Validation Board"
++	depends on ATAGS
++	help
++	  Include support for the Cavium Networks CNS3420 MPCore Platform
++	  Baseboard.
++	  This is a platform with an on-board ARM11 MPCore and has support
++	  for USB, USB-OTG, MMC/SD/SDIO, SATA, PCI-E, etc.
++
++config MACH_SEAGATE_CENTRAL
++	bool "Experimental Seagate Central Single Bay"
++	depends on ATAGS
++	help
++	  This is a platform with an on-board ARM11 MPCore and has support
++	  for USB, USB-OTG, MMC/SD/SDIO, SATA, PCI-E, etc.
++
++config CNS3XXX_FAKE_SGNOTIFY_NODE
++        bool "Create a fake sgnotify node for Seagate Central"
++	depends on MACH_SEAGATE_CENTRAL
++	default y
++	help
++	  Seagate Central firmware requires that a node exist for the
++	  now obsolete and defunct Seagate Media Service otherwise when
++	  running the default firmware the unit may hang on boot.
++	  This node serves no purpose except to stop the unit from
++	  hanging on boot if the Seagate Media Service has not been
++	  disabled. Recommended set to 'y' only for Seagate Central
++	  Platform running Seagate supplied firmware which has the
++	  Seagate Media Service software included.
++	  
++config CNS3XXX_HIGH_PHYS_OFFSET
++        bool "High physical base address for the CNS3XXX platform"
++        depends on MMU
++	default y	
++	help
++	  CNS3XXX based systems make RAM available at physical
++	  address 0x20000000, the first 256MB of which is mirrored at
++	  physical address 0x00000000.
++	
++	  If the board has more than 256MB of RAM (unlikely), then
++	  this option allows the unit to access all of that memory
++	  by using the 0x20000000 high physical offset.
++	
++endif
+diff --git a/arch/arm/mach-cns3xxx/Makefile b/arch/arm/mach-cns3xxx/Makefile
+new file mode 100644
+index 000000000..04160ad7a
+--- /dev/null
++++ b/arch/arm/mach-cns3xxx/Makefile
+@@ -0,0 +1,11 @@
++# SPDX-License-Identifier: GPL-2.0
++# 
++ccflags-$(CONFIG_ARCH_CNS3XXX)          += -I$(srctree)/$(src)/include
++obj-$(CONFIG_ARCH_CNS3XXX)		+= cns3xxx.o
++cns3xxx-y				+= core.o pm.o 
++cns3xxx-$(CONFIG_ATAGS)			+= devices.o
++cns3xxx-$(CONFIG_PCI)			+= pcie.o
++cns3xxx-$(CONFIG_MACH_CNS3420VB)	+= cns3420vb.o
++cns3xxx-$(CONFIG_MACH_SEAGATE_CENTRAL)	+= seagate.o seagate_button.o
++cns3xxx-$(CONFIG_SMP)              	+= platsmp.o headsmp.o cns3xxx_fiq.o
++cns3xxx-$(CONFIG_HOTPLUG_CPU)         	+= hotplug.o
+diff --git a/arch/arm/mach-cns3xxx/Makefile.boot b/arch/arm/mach-cns3xxx/Makefile.boot
+new file mode 100644
+index 000000000..2f75c6d8a
+--- /dev/null
++++ b/arch/arm/mach-cns3xxx/Makefile.boot
+@@ -0,0 +1,9 @@
++ifeq ($(CONFIG_CNS3XXX_HIGH_PHYS_OFFSET),y)
++   zreladdr-y   := 0x20008000
++params_phys-y   := 0x20000100
++initrd_phys-y   := 0x20C00000
++else
++   zreladdr-y   := 0x00008000
++params_phys-y   := 0x00000100
++initrd_phys-y   := 0x00C00000
++endif
+\ No newline at end of file
+diff --git a/arch/arm/mach-cns3xxx/cns3420vb.c b/arch/arm/mach-cns3xxx/cns3420vb.c
+new file mode 100644
+index 000000000..9099560aa
+--- /dev/null
++++ b/arch/arm/mach-cns3xxx/cns3420vb.c
+@@ -0,0 +1,252 @@
++// SPDX-License-Identifier: GPL-2.0-only
++/*
++ * Cavium Networks CNS3420 Validation Board
++ *
++ * Copyright 2000 Deep Blue Solutions Ltd
++ * Copyright 2008 ARM Limited
++ * Copyright 2008 Cavium Networks
++ *		  Scott Shu
++ * Copyright 2010 MontaVista Software, LLC.
++ *		  Anton Vorontsov <avorontsov@mvista.com>
++ */
++
++#include <linux/init.h>
++#include <linux/kernel.h>
++#include <linux/compiler.h>
++#include <linux/io.h>
++#include <linux/dma-mapping.h>
++#include <linux/serial_core.h>
++#include <linux/serial_8250.h>
++#include <linux/platform_device.h>
++#include <linux/mtd/mtd.h>
++#include <linux/mtd/physmap.h>
++#include <linux/mtd/partitions.h>
++#include <linux/usb/ehci_pdriver.h>
++#include <linux/usb/ohci_pdriver.h>
++#include <asm/setup.h>
++#include <asm/mach-types.h>
++#include <asm/mach/arch.h>
++#include <asm/mach/map.h>
++#include <asm/mach/time.h>
++#include "cns3xxx.h"
++#include "pm.h"
++#include "core.h"
++#include "devices.h"
++
++/*
++ * NOR Flash
++ */
++static struct mtd_partition cns3420_nor_partitions[] = {
++	{
++		.name		= "uboot",
++		.size		= 0x00040000,
++		.offset		= 0,
++		.mask_flags	= MTD_WRITEABLE,
++	}, {
++		.name		= "kernel",
++		.size		= 0x004C0000,
++		.offset		= MTDPART_OFS_APPEND,
++	}, {
++		.name		= "filesystem",
++		.size		= 0x7000000,
++		.offset		= MTDPART_OFS_APPEND,
++	}, {
++		.name		= "filesystem2",
++		.size		= 0x0AE0000,
++		.offset		= MTDPART_OFS_APPEND,
++	}, {
++		.name		= "ubootenv",
++		.size		= MTDPART_SIZ_FULL,
++		.offset		= MTDPART_OFS_APPEND,
++	},
++};
++
++static struct physmap_flash_data cns3420_nor_pdata = {
++	.width = 2,
++	.parts = cns3420_nor_partitions,
++	.nr_parts = ARRAY_SIZE(cns3420_nor_partitions),
++};
++
++static struct resource cns3420_nor_res = {
++	.start = CNS3XXX_FLASH_BASE,
++	.end = CNS3XXX_FLASH_BASE + SZ_128M - 1,
++	.flags = IORESOURCE_MEM | IORESOURCE_MEM_32BIT,
++};
++
++static struct platform_device cns3420_nor_pdev = {
++	.name = "physmap-flash",
++	.id = 0,
++	.resource = &cns3420_nor_res,
++	.num_resources = 1,
++	.dev = {
++		.platform_data = &cns3420_nor_pdata,
++	},
++};
++
++/*
++ * UART
++ */
++static void __init cns3420_early_serial_setup(void)
++{
++#ifdef CONFIG_SERIAL_8250_CONSOLE
++	static struct uart_port cns3420_serial_port = {
++		.membase        = (void __iomem *)CNS3XXX_UART0_BASE_VIRT,
++		.mapbase        = CNS3XXX_UART0_BASE,
++		.irq            = IRQ_CNS3XXX_UART0,
++		.iotype         = UPIO_MEM,
++		.flags          = UPF_BOOT_AUTOCONF | UPF_FIXED_TYPE,
++		.regshift       = 2,
++		.uartclk        = 24000000,
++		.line           = 0,
++		.type           = PORT_16550A,
++		.fifosize       = 16,
++	};
++
++	early_serial_setup(&cns3420_serial_port);
++#endif
++}
++
++/*
++ * USB
++ */
++static struct resource cns3xxx_usb_ehci_resources[] = {
++	[0] = {
++		.start = CNS3XXX_USB_BASE,
++		.end   = CNS3XXX_USB_BASE + SZ_16M - 1,
++		.flags = IORESOURCE_MEM,
++	},
++	[1] = {
++		.start = IRQ_CNS3XXX_USB_EHCI,
++		.flags = IORESOURCE_IRQ,
++	},
++};
++
++static u64 cns3xxx_usb_ehci_dma_mask = DMA_BIT_MASK(32);
++
++static int csn3xxx_usb_power_on(struct platform_device *pdev)
++{
++	/*
++	 * EHCI and OHCI share the same clock and power,
++	 * resetting twice would cause the 1st controller been reset.
++	 * Therefore only do power up  at the first up device, and
++	 * power down at the last down device.
++	 *
++	 * Set USB AHB INCR length to 16
++	 */
++	if (atomic_inc_return(&usb_pwr_ref) == 1) {
++		cns3xxx_pwr_power_up(1 << PM_PLL_HM_PD_CTRL_REG_OFFSET_PLL_USB);
++		cns3xxx_pwr_clk_en(1 << PM_CLK_GATE_REG_OFFSET_USB_HOST);
++		cns3xxx_pwr_soft_rst(1 << PM_SOFT_RST_REG_OFFST_USB_HOST);
++		__raw_writel((__raw_readl(MISC_CHIP_CONFIG_REG) | (0X2 << 24)),
++			MISC_CHIP_CONFIG_REG);
++	}
++
++	return 0;
++}
++
++static void csn3xxx_usb_power_off(struct platform_device *pdev)
++{
++	/*
++	 * EHCI and OHCI share the same clock and power,
++	 * resetting twice would cause the 1st controller been reset.
++	 * Therefore only do power up  at the first up device, and
++	 * power down at the last down device.
++	 */
++	if (atomic_dec_return(&usb_pwr_ref) == 0)
++		cns3xxx_pwr_clk_dis(1 << PM_CLK_GATE_REG_OFFSET_USB_HOST);
++}
++
++static struct usb_ehci_pdata cns3xxx_usb_ehci_pdata = {
++	.power_on	= csn3xxx_usb_power_on,
++	.power_off	= csn3xxx_usb_power_off,
++};
++
++static struct platform_device cns3xxx_usb_ehci_device = {
++	.name          = "ehci-platform",
++	.num_resources = ARRAY_SIZE(cns3xxx_usb_ehci_resources),
++	.resource      = cns3xxx_usb_ehci_resources,
++	.dev           = {
++		.dma_mask          = &cns3xxx_usb_ehci_dma_mask,
++		.coherent_dma_mask = DMA_BIT_MASK(32),
++		.platform_data     = &cns3xxx_usb_ehci_pdata,
++	},
++};
++
++static struct resource cns3xxx_usb_ohci_resources[] = {
++	[0] = {
++		.start = CNS3XXX_USB_OHCI_BASE,
++		.end   = CNS3XXX_USB_OHCI_BASE + SZ_16M - 1,
++		.flags = IORESOURCE_MEM,
++	},
++	[1] = {
++		.start = IRQ_CNS3XXX_USB_OHCI,
++		.flags = IORESOURCE_IRQ,
++	},
++};
++
++static u64 cns3xxx_usb_ohci_dma_mask = DMA_BIT_MASK(32);
++
++static struct usb_ohci_pdata cns3xxx_usb_ohci_pdata = {
++	.num_ports	= 1,
++	.power_on	= csn3xxx_usb_power_on,
++	.power_off	= csn3xxx_usb_power_off,
++};
++
++static struct platform_device cns3xxx_usb_ohci_device = {
++	.name          = "ohci-platform",
++	.num_resources = ARRAY_SIZE(cns3xxx_usb_ohci_resources),
++	.resource      = cns3xxx_usb_ohci_resources,
++	.dev           = {
++		.dma_mask          = &cns3xxx_usb_ohci_dma_mask,
++		.coherent_dma_mask = DMA_BIT_MASK(32),
++		.platform_data	   = &cns3xxx_usb_ohci_pdata,
++	},
++};
++
++/*
++ * Initialization
++ */
++static struct platform_device *cns3420_pdevs[] __initdata = {
++	&cns3420_nor_pdev,
++	&cns3xxx_usb_ehci_device,
++	&cns3xxx_usb_ohci_device,
++};
++
++static void __init cns3420_init(void)
++{
++	cns3xxx_l2x0_init();
++
++	platform_add_devices(cns3420_pdevs, ARRAY_SIZE(cns3420_pdevs));
++
++	cns3xxx_ahci_init();
++	cns3xxx_sdhci_init();
++
++	pm_power_off = cns3xxx_power_off;
++}
++
++static struct map_desc cns3420_io_desc[] __initdata = {
++	{
++		.virtual	= CNS3XXX_UART0_BASE_VIRT,
++		.pfn		= __phys_to_pfn(CNS3XXX_UART0_BASE),
++		.length		= SZ_4K,
++		.type		= MT_DEVICE,
++	},
++};
++
++static void __init cns3420_map_io(void)
++{
++	cns3xxx_map_io();
++	iotable_init(cns3420_io_desc, ARRAY_SIZE(cns3420_io_desc));
++
++	cns3420_early_serial_setup();
++}
++
++MACHINE_START(CNS3420VB, "Cavium Networks CNS3420 Validation Board")
++	.atag_offset	= 0x100,
++	.map_io		= cns3420_map_io,
++	.init_irq	= cns3xxx_init_irq,
++	.init_time	= cns3xxx_timer_init,
++	.init_machine	= cns3420_init,
++	.init_late      = cns3xxx_pcie_init_late,
++	.restart	= cns3xxx_restart,
++MACHINE_END
+diff --git a/arch/arm/mach-cns3xxx/cns3xxx.h b/arch/arm/mach-cns3xxx/cns3xxx.h
+new file mode 100644
+index 000000000..cbb105a74
+--- /dev/null
++++ b/arch/arm/mach-cns3xxx/cns3xxx.h
+@@ -0,0 +1,593 @@
++/* SPDX-License-Identifier: GPL-2.0-only */
++/*
++ * Copyright 2008 Cavium Networks
++ */
++
++#ifndef __MACH_BOARD_CNS3XXXH
++#define __MACH_BOARD_CNS3XXXH
++
++/*
++ * Memory map
++ */
++#define CNS3XXX_FLASH_BASE			0x10000000	/* Flash/SRAM Memory Bank 0 */
++#define CNS3XXX_FLASH_SIZE			SZ_256M
++
++#define CNS3XXX_DDR2SDRAM_BASE			0x20000000	/* DDR2 SDRAM Memory */
++
++#define CNS3XXX_SPI_FLASH_BASE			0x60000000	/* SPI Serial Flash Memory */
++
++#define CNS3XXX_SWITCH_BASE			0x70000000	/* Switch and HNAT Control */
++
++#define CNS3XXX_PPE_BASE			0x70001000	/* HANT	*/
++
++#define CNS3XXX_EMBEDDED_SRAM_BASE		0x70002000	/* HANT Embedded SRAM */
++
++#define CNS3XXX_SSP_BASE			0x71000000	/* Synchronous Serial Port - SPI/PCM/I2C */
++
++#define CNS3XXX_DMC_BASE			0x72000000	/* DMC Control (DDR2 SDRAM) */
++
++#define CNS3XXX_SMC_BASE			0x73000000	/* SMC Control */
++
++#define SMC_MEMC_STATUS_OFFSET			0x000
++#define SMC_MEMIF_CFG_OFFSET			0x004
++#define SMC_MEMC_CFG_SET_OFFSET			0x008
++#define SMC_MEMC_CFG_CLR_OFFSET			0x00C
++#define SMC_DIRECT_CMD_OFFSET			0x010
++#define SMC_SET_CYCLES_OFFSET			0x014
++#define SMC_SET_OPMODE_OFFSET			0x018
++#define SMC_REFRESH_PERIOD_0_OFFSET		0x020
++#define SMC_REFRESH_PERIOD_1_OFFSET		0x024
++#define SMC_SRAM_CYCLES0_0_OFFSET		0x100
++#define SMC_NAND_CYCLES0_0_OFFSET		0x100
++#define SMC_OPMODE0_0_OFFSET			0x104
++#define SMC_SRAM_CYCLES0_1_OFFSET		0x120
++#define SMC_NAND_CYCLES0_1_OFFSET		0x120
++#define SMC_OPMODE0_1_OFFSET			0x124
++#define SMC_USER_STATUS_OFFSET			0x200
++#define SMC_USER_CONFIG_OFFSET			0x204
++#define SMC_ECC_STATUS_OFFSET			0x300
++#define SMC_ECC_MEMCFG_OFFSET			0x304
++#define SMC_ECC_MEMCOMMAND1_OFFSET		0x308
++#define SMC_ECC_MEMCOMMAND2_OFFSET		0x30C
++#define SMC_ECC_ADDR0_OFFSET			0x310
++#define SMC_ECC_ADDR1_OFFSET			0x314
++#define SMC_ECC_VALUE0_OFFSET			0x318
++#define SMC_ECC_VALUE1_OFFSET			0x31C
++#define SMC_ECC_VALUE2_OFFSET			0x320
++#define SMC_ECC_VALUE3_OFFSET			0x324
++#define SMC_PERIPH_ID_0_OFFSET			0xFE0
++#define SMC_PERIPH_ID_1_OFFSET			0xFE4
++#define SMC_PERIPH_ID_2_OFFSET			0xFE8
++#define SMC_PERIPH_ID_3_OFFSET			0xFEC
++#define SMC_PCELL_ID_0_OFFSET			0xFF0
++#define SMC_PCELL_ID_1_OFFSET			0xFF4
++#define SMC_PCELL_ID_2_OFFSET			0xFF8
++#define SMC_PCELL_ID_3_OFFSET			0xFFC
++
++#define CNS3XXX_GPIOA_BASE			0x74000000	/* GPIO port A */
++
++#define CNS3XXX_GPIOB_BASE			0x74800000	/* GPIO port B */
++
++#define CNS3XXX_RTC_BASE			0x75000000	/* Real Time Clock */
++
++#define RTC_SEC_OFFSET				0x00
++#define RTC_MIN_OFFSET				0x04
++#define RTC_HOUR_OFFSET				0x08
++#define RTC_DAY_OFFSET				0x0C
++#define RTC_SEC_ALM_OFFSET			0x10
++#define RTC_MIN_ALM_OFFSET			0x14
++#define RTC_HOUR_ALM_OFFSET			0x18
++#define RTC_REC_OFFSET				0x1C
++#define RTC_CTRL_OFFSET				0x20
++#define RTC_INTR_STS_OFFSET			0x34
++
++#define CNS3XXX_MISC_BASE			0x76000000	/* Misc Control */
++#define CNS3XXX_MISC_BASE_VIRT			0xFB000000	/* Misc Control */
++
++#define CNS3XXX_PM_BASE				0x77000000	/* Power Management Control */
++#define CNS3XXX_PM_BASE_VIRT			0xFB001000
++
++#define PM_CLK_GATE_OFFSET			0x00
++#define PM_SOFT_RST_OFFSET			0x04
++#define PM_HS_CFG_OFFSET			0x08
++#define PM_CACTIVE_STA_OFFSET			0x0C
++#define PM_PWR_STA_OFFSET			0x10
++#define PM_SYS_CLK_CTRL_OFFSET			0x14
++#define PM_PLL_LCD_I2S_CTRL_OFFSET		0x18
++#define PM_PLL_HM_PD_OFFSET			0x1C
++
++#define CNS3XXX_UART0_BASE			0x78000000	/* UART 0 */
++#define CNS3XXX_UART0_BASE_VIRT			0xFB002000
++
++#define CNS3XXX_UART1_BASE			0x78400000	/* UART 1 */
++
++#define CNS3XXX_UART2_BASE			0x78800000	/* UART 2 */
++
++#define CNS3XXX_DMAC_BASE			0x79000000	/* Generic DMA Control */
++
++#define CNS3XXX_CORESIGHT_BASE			0x7A000000	/* CoreSight */
++
++#define CNS3XXX_CRYPTO_BASE			0x7B000000	/* Crypto */
++
++#define CNS3XXX_I2S_BASE			0x7C000000	/* I2S */
++
++#define CNS3XXX_TIMER1_2_3_BASE			0x7C800000	/* Timer */
++#define CNS3XXX_TIMER1_2_3_BASE_VIRT		0xFB003000
++
++#define TIMER1_COUNTER_OFFSET			0x00
++#define TIMER1_AUTO_RELOAD_OFFSET		0x04
++#define TIMER1_MATCH_V1_OFFSET			0x08
++#define TIMER1_MATCH_V2_OFFSET			0x0C
++
++#define TIMER2_COUNTER_OFFSET			0x10
++#define TIMER2_AUTO_RELOAD_OFFSET		0x14
++#define TIMER2_MATCH_V1_OFFSET			0x18
++#define TIMER2_MATCH_V2_OFFSET			0x1C
++
++#define TIMER1_2_CONTROL_OFFSET			0x30
++#define TIMER1_2_INTERRUPT_STATUS_OFFSET	0x34
++#define TIMER1_2_INTERRUPT_MASK_OFFSET		0x38
++
++#define TIMER_FREERUN_OFFSET			0x40
++#define TIMER_FREERUN_CONTROL_OFFSET		0x44
++
++#define CNS3XXX_HCIE_BASE			0x7D000000	/* HCIE Control */
++
++#define CNS3XXX_RAID_BASE			0x7E000000	/* RAID Control */
++
++#define CNS3XXX_AXI_IXC_BASE			0x7F000000	/* AXI IXC */
++
++#define CNS3XXX_CLCD_BASE			0x80000000	/* LCD Control */
++
++#define CNS3XXX_USBOTG_BASE			0x81000000	/* USB OTG Control */
++
++#define CNS3XXX_USB_BASE			0x82000000	/* USB Host Control */
++
++#define CNS3XXX_SATA2_BASE			0x83000000	/* SATA */
++#define CNS3XXX_SATA2_SIZE			SZ_16M
++
++#define CNS3XXX_CAMERA_BASE			0x84000000	/* Camera Interface */
++
++#define CNS3XXX_SDIO_BASE			0x85000000	/* SDIO */
++
++#define CNS3XXX_I2S_TDM_BASE			0x86000000	/* I2S TDM */
++
++#define CNS3XXX_2DG_BASE			0x87000000	/* 2D Graphic Control */
++
++#define CNS3XXX_USB_OHCI_BASE			0x88000000	/* USB OHCI */
++
++#define CNS3XXX_L2C_BASE			0x92000000	/* L2 Cache Control */
++
++#define CNS3XXX_PCIE0_MEM_BASE			0xA0000000	/* PCIe Port 0 IO/Memory Space */
++
++#define CNS3XXX_PCIE0_HOST_BASE			0xAB000000	/* PCIe Port 0 RC Base */
++#define CNS3XXX_PCIE0_HOST_BASE_VIRT		0xE1000000
++
++#define CNS3XXX_PCIE0_IO_BASE			0xAC000000	/* PCIe Port 0 */
++
++#define CNS3XXX_PCIE0_CFG0_BASE			0xAD000000	/* PCIe Port 0 CFG Type 0 */
++#define CNS3XXX_PCIE0_CFG0_BASE_VIRT		0xE3000000
++
++#define CNS3XXX_PCIE0_CFG1_BASE			0xAE000000	/* PCIe Port 0 CFG Type 1 */
++#define CNS3XXX_PCIE0_CFG1_BASE_VIRT		0xE4000000
++
++#define CNS3XXX_PCIE0_MSG_BASE			0xAF000000	/* PCIe Port 0 Message Space */
++
++#define CNS3XXX_PCIE1_MEM_BASE			0xB0000000	/* PCIe Port 1 IO/Memory Space */
++
++#define CNS3XXX_PCIE1_HOST_BASE			0xBB000000	/* PCIe Port 1 RC Base */
++#define CNS3XXX_PCIE1_HOST_BASE_VIRT		0xE9000000
++
++#define CNS3XXX_PCIE1_IO_BASE			0xBC000000	/* PCIe Port 1 */
++
++#define CNS3XXX_PCIE1_CFG0_BASE			0xBD000000	/* PCIe Port 1 CFG Type 0 */
++#define CNS3XXX_PCIE1_CFG0_BASE_VIRT		0xEB000000
++
++#define CNS3XXX_PCIE1_CFG1_BASE			0xBE000000	/* PCIe Port 1 CFG Type 1 */
++#define CNS3XXX_PCIE1_CFG1_BASE_VIRT		0xEC000000
++
++#define CNS3XXX_PCIE1_MSG_BASE			0xBF000000	/* PCIe Port 1 Message Space */
++
++/*
++ * Testchip peripheral and fpga gic regions
++ */
++#define CNS3XXX_TC11MP_SCU_BASE			0x90000000	/* IRQ, Test chip */
++#define CNS3XXX_TC11MP_SCU_BASE_VIRT		0xFB004000
++
++#define CNS3XXX_TC11MP_GIC_CPU_BASE		0x90000100	/* Test chip interrupt controller CPU interface */
++#define CNS3XXX_TC11MP_GIC_CPU_BASE_VIRT	(CNS3XXX_TC11MP_SCU_BASE_VIRT + 0x100)
++
++#define CNS3XXX_TC11MP_TWD_BASE			0x90000600
++#define CNS3XXX_TC11MP_TWD_BASE_VIRT		(CNS3XXX_TC11MP_SCU_BASE_VIRT + 0x600)
++
++#define CNS3XXX_TC11MP_GIC_DIST_BASE		0x90001000	/* Test chip interrupt controller distributor */
++#define CNS3XXX_TC11MP_GIC_DIST_BASE_VIRT	(CNS3XXX_TC11MP_SCU_BASE_VIRT + 0x1000)
++
++#define CNS3XXX_TC11MP_L220_BASE		0x92002000	/* L220 registers */
++
++/*
++ * Misc block
++ */
++#define MISC_MEM_MAP(offs) (void __iomem *)(CNS3XXX_MISC_BASE_VIRT + (offs))
++
++#define MISC_MEMORY_REMAP_REG			MISC_MEM_MAP(0x00)
++#define MISC_CHIP_CONFIG_REG			MISC_MEM_MAP(0x04)
++#define MISC_DEBUG_PROBE_DATA_REG		MISC_MEM_MAP(0x08)
++#define MISC_DEBUG_PROBE_SELECTION_REG		MISC_MEM_MAP(0x0C)
++#define MISC_IO_PIN_FUNC_SELECTION_REG		MISC_MEM_MAP(0x10)
++#define MISC_GPIOA_PIN_ENABLE_REG		MISC_MEM_MAP(0x14)
++#define MISC_GPIOB_PIN_ENABLE_REG		MISC_MEM_MAP(0x18)
++#define MISC_IO_PAD_DRIVE_STRENGTH_CTRL_A	MISC_MEM_MAP(0x1C)
++#define MISC_IO_PAD_DRIVE_STRENGTH_CTRL_B	MISC_MEM_MAP(0x20)
++#define MISC_GPIOA_15_0_PULL_CTRL_REG		MISC_MEM_MAP(0x24)
++#define MISC_GPIOA_16_31_PULL_CTRL_REG		MISC_MEM_MAP(0x28)
++#define MISC_GPIOB_15_0_PULL_CTRL_REG		MISC_MEM_MAP(0x2C)
++#define MISC_GPIOB_16_31_PULL_CTRL_REG		MISC_MEM_MAP(0x30)
++#define MISC_IO_PULL_CTRL_REG			MISC_MEM_MAP(0x34)
++#define MISC_E_FUSE_31_0_REG			MISC_MEM_MAP(0x40)
++#define MISC_E_FUSE_63_32_REG			MISC_MEM_MAP(0x44)
++#define MISC_E_FUSE_95_64_REG			MISC_MEM_MAP(0x48)
++#define MISC_E_FUSE_127_96_REG			MISC_MEM_MAP(0x4C)
++#define MISC_SOFTWARE_TEST_1_REG		MISC_MEM_MAP(0x50)
++#define MISC_SOFTWARE_TEST_2_REG		MISC_MEM_MAP(0x54)
++
++#define MISC_SATA_POWER_MODE			MISC_MEM_MAP(0x310)
++
++#define MISC_USB_CFG_REG			MISC_MEM_MAP(0x800)
++#define MISC_USB_STS_REG			MISC_MEM_MAP(0x804)
++#define MISC_USBPHY00_CFG_REG			MISC_MEM_MAP(0x808)
++#define MISC_USBPHY01_CFG_REG			MISC_MEM_MAP(0x80c)
++#define MISC_USBPHY10_CFG_REG			MISC_MEM_MAP(0x810)
++#define MISC_USBPHY11_CFG_REG			MISC_MEM_MAP(0x814)
++
++#define MISC_PCIEPHY_CMCTL(x)			MISC_MEM_MAP(0x900 + (x) * 0x004)
++#define MISC_PCIEPHY_CTL(x)			MISC_MEM_MAP(0x940 + (x) * 0x100)
++#define MISC_PCIE_AXIS_AWMISC(x)		MISC_MEM_MAP(0x944 + (x) * 0x100)
++#define MISC_PCIE_AXIS_ARMISC(x)		MISC_MEM_MAP(0x948 + (x) * 0x100)
++#define MISC_PCIE_AXIS_RMISC(x)			MISC_MEM_MAP(0x94C + (x) * 0x100)
++#define MISC_PCIE_AXIS_BMISC(x)			MISC_MEM_MAP(0x950 + (x) * 0x100)
++#define MISC_PCIE_AXIM_RMISC(x)			MISC_MEM_MAP(0x954 + (x) * 0x100)
++#define MISC_PCIE_AXIM_BMISC(x)			MISC_MEM_MAP(0x958 + (x) * 0x100)
++#define MISC_PCIE_CTRL(x)			MISC_MEM_MAP(0x95C + (x) * 0x100)
++#define MISC_PCIE_PM_DEBUG(x)			MISC_MEM_MAP(0x960 + (x) * 0x100)
++#define MISC_PCIE_RFC_DEBUG(x)			MISC_MEM_MAP(0x964 + (x) * 0x100)
++#define MISC_PCIE_CXPL_DEBUGL(x)		MISC_MEM_MAP(0x968 + (x) * 0x100)
++#define MISC_PCIE_CXPL_DEBUGH(x)		MISC_MEM_MAP(0x96C + (x) * 0x100)
++#define MISC_PCIE_DIAG_DEBUGH(x)		MISC_MEM_MAP(0x970 + (x) * 0x100)
++#define MISC_PCIE_W1CLR(x)			MISC_MEM_MAP(0x974 + (x) * 0x100)
++#define MISC_PCIE_INT_MASK(x)			MISC_MEM_MAP(0x978 + (x) * 0x100)
++#define MISC_PCIE_INT_STATUS(x)			MISC_MEM_MAP(0x97C + (x) * 0x100)
++
++/*
++ * Power management and clock control
++ */
++#define PMU_MEM_MAP(offs) (void __iomem *)(CNS3XXX_PM_BASE_VIRT + (offs))
++
++#define PM_CLK_GATE_REG					PMU_MEM_MAP(0x000)
++#define PM_SOFT_RST_REG					PMU_MEM_MAP(0x004)
++#define PM_HS_CFG_REG					PMU_MEM_MAP(0x008)
++#define PM_CACTIVE_STA_REG				PMU_MEM_MAP(0x00C)
++#define PM_PWR_STA_REG					PMU_MEM_MAP(0x010)
++#define PM_CLK_CTRL_REG					PMU_MEM_MAP(0x014)
++#define PM_PLL_LCD_I2S_CTRL_REG				PMU_MEM_MAP(0x018)
++#define PM_PLL_HM_PD_CTRL_REG				PMU_MEM_MAP(0x01C)
++#define PM_REGULAT_CTRL_REG				PMU_MEM_MAP(0x020)
++#define PM_WDT_CTRL_REG					PMU_MEM_MAP(0x024)
++#define PM_WU_CTRL0_REG					PMU_MEM_MAP(0x028)
++#define PM_WU_CTRL1_REG					PMU_MEM_MAP(0x02C)
++#define PM_CSR_REG					PMU_MEM_MAP(0x030)
++
++/* PM_CLK_GATE_REG */
++#define PM_CLK_GATE_REG_OFFSET_SDIO			(25)
++#define PM_CLK_GATE_REG_OFFSET_GPU			(24)
++#define PM_CLK_GATE_REG_OFFSET_CIM			(23)
++#define PM_CLK_GATE_REG_OFFSET_LCDC			(22)
++#define PM_CLK_GATE_REG_OFFSET_I2S			(21)
++#define PM_CLK_GATE_REG_OFFSET_RAID			(20)
++#define PM_CLK_GATE_REG_OFFSET_SATA			(19)
++#define PM_CLK_GATE_REG_OFFSET_PCIE(x)			(17 + (x))
++#define PM_CLK_GATE_REG_OFFSET_USB_HOST			(16)
++#define PM_CLK_GATE_REG_OFFSET_USB_OTG			(15)
++#define PM_CLK_GATE_REG_OFFSET_TIMER			(14)
++#define PM_CLK_GATE_REG_OFFSET_CRYPTO			(13)
++#define PM_CLK_GATE_REG_OFFSET_HCIE			(12)
++#define PM_CLK_GATE_REG_OFFSET_SWITCH			(11)
++#define PM_CLK_GATE_REG_OFFSET_GPIO			(10)
++#define PM_CLK_GATE_REG_OFFSET_UART3			(9)
++#define PM_CLK_GATE_REG_OFFSET_UART2			(8)
++#define PM_CLK_GATE_REG_OFFSET_UART1			(7)
++#define PM_CLK_GATE_REG_OFFSET_RTC			(5)
++#define PM_CLK_GATE_REG_OFFSET_GDMA			(4)
++#define PM_CLK_GATE_REG_OFFSET_SPI_PCM_I2C		(3)
++#define PM_CLK_GATE_REG_OFFSET_SMC_NFI			(1)
++#define PM_CLK_GATE_REG_MASK				(0x03FFFFBA)
++
++/* PM_SOFT_RST_REG */
++#define PM_SOFT_RST_REG_OFFST_WARM_RST_FLAG		(31)
++#define PM_SOFT_RST_REG_OFFST_CPU1			(29)
++#define PM_SOFT_RST_REG_OFFST_CPU0			(28)
++#define PM_SOFT_RST_REG_OFFST_SDIO			(25)
++#define PM_SOFT_RST_REG_OFFST_GPU			(24)
++#define PM_SOFT_RST_REG_OFFST_CIM			(23)
++#define PM_SOFT_RST_REG_OFFST_LCDC			(22)
++#define PM_SOFT_RST_REG_OFFST_I2S			(21)
++#define PM_SOFT_RST_REG_OFFST_RAID			(20)
++#define PM_SOFT_RST_REG_OFFST_SATA			(19)
++#define PM_SOFT_RST_REG_OFFST_PCIE(x)			(17 + (x))
++#define PM_SOFT_RST_REG_OFFST_USB_HOST			(16)
++#define PM_SOFT_RST_REG_OFFST_USB_OTG			(15)
++#define PM_SOFT_RST_REG_OFFST_TIMER			(14)
++#define PM_SOFT_RST_REG_OFFST_CRYPTO			(13)
++#define PM_SOFT_RST_REG_OFFST_HCIE			(12)
++#define PM_SOFT_RST_REG_OFFST_SWITCH			(11)
++#define PM_SOFT_RST_REG_OFFST_GPIO			(10)
++#define PM_SOFT_RST_REG_OFFST_UART3			(9)
++#define PM_SOFT_RST_REG_OFFST_UART2			(8)
++#define PM_SOFT_RST_REG_OFFST_UART1			(7)
++#define PM_SOFT_RST_REG_OFFST_RTC			(5)
++#define PM_SOFT_RST_REG_OFFST_GDMA			(4)
++#define PM_SOFT_RST_REG_OFFST_SPI_PCM_I2C		(3)
++#define PM_SOFT_RST_REG_OFFST_DMC			(2)
++#define PM_SOFT_RST_REG_OFFST_SMC_NFI			(1)
++#define PM_SOFT_RST_REG_OFFST_GLOBAL			(0)
++#define PM_SOFT_RST_REG_MASK				(0xF3FFFFBF)
++
++/* PMHS_CFG_REG */
++#define PM_HS_CFG_REG_OFFSET_SDIO			(25)
++#define PM_HS_CFG_REG_OFFSET_GPU			(24)
++#define PM_HS_CFG_REG_OFFSET_CIM			(23)
++#define PM_HS_CFG_REG_OFFSET_LCDC			(22)
++#define PM_HS_CFG_REG_OFFSET_I2S			(21)
++#define PM_HS_CFG_REG_OFFSET_RAID			(20)
++#define PM_HS_CFG_REG_OFFSET_SATA			(19)
++#define PM_HS_CFG_REG_OFFSET_PCIE1			(18)
++#define PM_HS_CFG_REG_OFFSET_PCIE0			(17)
++#define PM_HS_CFG_REG_OFFSET_USB_HOST			(16)
++#define PM_HS_CFG_REG_OFFSET_USB_OTG			(15)
++#define PM_HS_CFG_REG_OFFSET_TIMER			(14)
++#define PM_HS_CFG_REG_OFFSET_CRYPTO			(13)
++#define PM_HS_CFG_REG_OFFSET_HCIE			(12)
++#define PM_HS_CFG_REG_OFFSET_SWITCH			(11)
++#define PM_HS_CFG_REG_OFFSET_GPIO			(10)
++#define PM_HS_CFG_REG_OFFSET_UART3			(9)
++#define PM_HS_CFG_REG_OFFSET_UART2			(8)
++#define PM_HS_CFG_REG_OFFSET_UART1			(7)
++#define PM_HS_CFG_REG_OFFSET_RTC			(5)
++#define PM_HS_CFG_REG_OFFSET_GDMA			(4)
++#define PM_HS_CFG_REG_OFFSET_SPI_PCM_I2S		(3)
++#define PM_HS_CFG_REG_OFFSET_DMC			(2)
++#define PM_HS_CFG_REG_OFFSET_SMC_NFI			(1)
++#define PM_HS_CFG_REG_MASK				(0x03FFFFBE)
++#define PM_HS_CFG_REG_MASK_SUPPORT			(0x01100806)
++
++/* PM_CACTIVE_STA_REG */
++#define PM_CACTIVE_STA_REG_OFFSET_SDIO			(25)
++#define PM_CACTIVE_STA_REG_OFFSET_GPU			(24)
++#define PM_CACTIVE_STA_REG_OFFSET_CIM			(23)
++#define PM_CACTIVE_STA_REG_OFFSET_LCDC			(22)
++#define PM_CACTIVE_STA_REG_OFFSET_I2S			(21)
++#define PM_CACTIVE_STA_REG_OFFSET_RAID			(20)
++#define PM_CACTIVE_STA_REG_OFFSET_SATA			(19)
++#define PM_CACTIVE_STA_REG_OFFSET_PCIE1			(18)
++#define PM_CACTIVE_STA_REG_OFFSET_PCIE0			(17)
++#define PM_CACTIVE_STA_REG_OFFSET_USB_HOST		(16)
++#define PM_CACTIVE_STA_REG_OFFSET_USB_OTG		(15)
++#define PM_CACTIVE_STA_REG_OFFSET_TIMER			(14)
++#define PM_CACTIVE_STA_REG_OFFSET_CRYPTO		(13)
++#define PM_CACTIVE_STA_REG_OFFSET_HCIE			(12)
++#define PM_CACTIVE_STA_REG_OFFSET_SWITCH		(11)
++#define PM_CACTIVE_STA_REG_OFFSET_GPIO			(10)
++#define PM_CACTIVE_STA_REG_OFFSET_UART3			(9)
++#define PM_CACTIVE_STA_REG_OFFSET_UART2			(8)
++#define PM_CACTIVE_STA_REG_OFFSET_UART1			(7)
++#define PM_CACTIVE_STA_REG_OFFSET_RTC			(5)
++#define PM_CACTIVE_STA_REG_OFFSET_GDMA			(4)
++#define PM_CACTIVE_STA_REG_OFFSET_SPI_PCM_I2S		(3)
++#define PM_CACTIVE_STA_REG_OFFSET_DMC			(2)
++#define PM_CACTIVE_STA_REG_OFFSET_SMC_NFI		(1)
++#define PM_CACTIVE_STA_REG_MASK				(0x03FFFFBE)
++
++/* PM_PWR_STA_REG */
++#define PM_PWR_STA_REG_REG_OFFSET_SDIO			(25)
++#define PM_PWR_STA_REG_REG_OFFSET_GPU			(24)
++#define PM_PWR_STA_REG_REG_OFFSET_CIM			(23)
++#define PM_PWR_STA_REG_REG_OFFSET_LCDC			(22)
++#define PM_PWR_STA_REG_REG_OFFSET_I2S			(21)
++#define PM_PWR_STA_REG_REG_OFFSET_RAID			(20)
++#define PM_PWR_STA_REG_REG_OFFSET_SATA			(19)
++#define PM_PWR_STA_REG_REG_OFFSET_PCIE1			(18)
++#define PM_PWR_STA_REG_REG_OFFSET_PCIE0			(17)
++#define PM_PWR_STA_REG_REG_OFFSET_USB_HOST		(16)
++#define PM_PWR_STA_REG_REG_OFFSET_USB_OTG		(15)
++#define PM_PWR_STA_REG_REG_OFFSET_TIMER			(14)
++#define PM_PWR_STA_REG_REG_OFFSET_CRYPTO		(13)
++#define PM_PWR_STA_REG_REG_OFFSET_HCIE			(12)
++#define PM_PWR_STA_REG_REG_OFFSET_SWITCH		(11)
++#define PM_PWR_STA_REG_REG_OFFSET_GPIO			(10)
++#define PM_PWR_STA_REG_REG_OFFSET_UART3			(9)
++#define PM_PWR_STA_REG_REG_OFFSET_UART2			(8)
++#define PM_PWR_STA_REG_REG_OFFSET_UART1			(7)
++#define PM_PWR_STA_REG_REG_OFFSET_RTC			(5)
++#define PM_PWR_STA_REG_REG_OFFSET_GDMA			(4)
++#define PM_PWR_STA_REG_REG_OFFSET_SPI_PCM_I2S		(3)
++#define PM_PWR_STA_REG_REG_OFFSET_DMC			(2)
++#define PM_PWR_STA_REG_REG_OFFSET_SMC_NFI		(1)
++#define PM_PWR_STA_REG_REG_MASK				(0x03FFFFBE)
++
++/* PM_CLK_CTRL_REG */
++#define PM_CLK_CTRL_REG_OFFSET_I2S_MCLK			(31)
++#define PM_CLK_CTRL_REG_OFFSET_DDR2_CHG_EN		(30)
++#define PM_CLK_CTRL_REG_OFFSET_PCIE_REF1_EN		(29)
++#define PM_CLK_CTRL_REG_OFFSET_PCIE_REF0_EN		(28)
++#define PM_CLK_CTRL_REG_OFFSET_TIMER_SIM_MODE		(27)
++#define PM_CLK_CTRL_REG_OFFSET_I2SCLK_DIV		(24)
++#define PM_CLK_CTRL_REG_OFFSET_I2SCLK_SEL		(22)
++#define PM_CLK_CTRL_REG_OFFSET_CLKOUT_DIV		(20)
++#define PM_CLK_CTRL_REG_OFFSET_CLKOUT_SEL		(16)
++#define PM_CLK_CTRL_REG_OFFSET_MDC_DIV			(14)
++#define PM_CLK_CTRL_REG_OFFSET_CRYPTO_CLK_SEL		(12)
++#define PM_CLK_CTRL_REG_OFFSET_CPU_PWR_MODE		(9)
++#define PM_CLK_CTRL_REG_OFFSET_PLL_DDR2_SEL		(7)
++#define PM_CLK_CTRL_REG_OFFSET_DIV_IMMEDIATE		(6)
++#define PM_CLK_CTRL_REG_OFFSET_CPU_CLK_DIV		(4)
++#define PM_CLK_CTRL_REG_OFFSET_PLL_CPU_SEL		(0)
++
++#define PM_CPU_CLK_DIV(DIV) { \
++	PM_CLK_CTRL_REG &= ~((0x3) << PM_CLK_CTRL_REG_OFFSET_CPU_CLK_DIV); \
++	PM_CLK_CTRL_REG |= (((DIV)&0x3) << PM_CLK_CTRL_REG_OFFSET_CPU_CLK_DIV); \
++}
++
++#define PM_PLL_CPU_SEL(CPU) { \
++	PM_CLK_CTRL_REG &= ~((0xF) << PM_CLK_CTRL_REG_OFFSET_PLL_CPU_SEL); \
++	PM_CLK_CTRL_REG |= (((CPU)&0xF) << PM_CLK_CTRL_REG_OFFSET_PLL_CPU_SEL); \
++}
++
++/* PM_PLL_LCD_I2S_CTRL_REG */
++#define PM_PLL_LCD_I2S_CTRL_REG_OFFSET_MCLK_SMC_DIV	(22)
++#define PM_PLL_LCD_I2S_CTRL_REG_OFFSET_R_SEL		(17)
++#define PM_PLL_LCD_I2S_CTRL_REG_OFFSET_PLL_LCD_P	(11)
++#define PM_PLL_LCD_I2S_CTRL_REG_OFFSET_PLL_LCD_M	(3)
++#define PM_PLL_LCD_I2S_CTRL_REG_OFFSET_PLL_LCD_S	(0)
++
++/* PM_PLL_HM_PD_CTRL_REG */
++#define PM_PLL_HM_PD_CTRL_REG_OFFSET_SATA_PHY1		(11)
++#define PM_PLL_HM_PD_CTRL_REG_OFFSET_SATA_PHY0		(10)
++#define PM_PLL_HM_PD_CTRL_REG_OFFSET_PLL_I2SCD		(6)
++#define PM_PLL_HM_PD_CTRL_REG_OFFSET_PLL_I2S		(5)
++#define PM_PLL_HM_PD_CTRL_REG_OFFSET_PLL_LCD		(4)
++#define PM_PLL_HM_PD_CTRL_REG_OFFSET_PLL_USB		(3)
++#define PM_PLL_HM_PD_CTRL_REG_OFFSET_PLL_RGMII		(2)
++#define PM_PLL_HM_PD_CTRL_REG_MASK			(0x00000C7C)
++
++/* PM_WDT_CTRL_REG */
++#define PM_WDT_CTRL_REG_OFFSET_RESET_CPU_ONLY		(0)
++
++/* PM_CSR_REG - Clock Scaling Register*/
++#define PM_CSR_REG_OFFSET_CSR_EN			(30)
++#define PM_CSR_REG_OFFSET_CSR_NUM			(0)
++
++#define CNS3XXX_PWR_CLK_EN(BLOCK) (0x1<<PM_CLK_GATE_REG_OFFSET_##BLOCK)
++
++/* Software reset*/
++#define CNS3XXX_PWR_SOFTWARE_RST(BLOCK) (0x1<<PM_SOFT_RST_REG_OFFST_##BLOCK)
++
++/*
++ * CNS3XXX support several power saving mode as following,
++ * DFS, IDLE, HALT, DOZE, SLEEP, Hibernate
++ */
++#define CNS3XXX_PWR_CPU_MODE_DFS			(0)
++#define CNS3XXX_PWR_CPU_MODE_IDLE			(1)
++#define CNS3XXX_PWR_CPU_MODE_HALT			(2)
++#define CNS3XXX_PWR_CPU_MODE_DOZE			(3)
++#define CNS3XXX_PWR_CPU_MODE_SLEEP			(4)
++#define CNS3XXX_PWR_CPU_MODE_HIBERNATE			(5)
++
++#define CNS3XXX_PWR_PLL(BLOCK)	(0x1<<PM_PLL_HM_PD_CTRL_REG_OFFSET_##BLOCK)
++#define CNS3XXX_PWR_PLL_ALL	PM_PLL_HM_PD_CTRL_REG_MASK
++
++/* Change CPU frequency and divider */
++#define CNS3XXX_PWR_PLL_CPU_300MHZ			(0)
++#define CNS3XXX_PWR_PLL_CPU_333MHZ			(1)
++#define CNS3XXX_PWR_PLL_CPU_366MHZ			(2)
++#define CNS3XXX_PWR_PLL_CPU_400MHZ			(3)
++#define CNS3XXX_PWR_PLL_CPU_433MHZ			(4)
++#define CNS3XXX_PWR_PLL_CPU_466MHZ			(5)
++#define CNS3XXX_PWR_PLL_CPU_500MHZ			(6)
++#define CNS3XXX_PWR_PLL_CPU_533MHZ			(7)
++#define CNS3XXX_PWR_PLL_CPU_566MHZ			(8)
++#define CNS3XXX_PWR_PLL_CPU_600MHZ			(9)
++#define CNS3XXX_PWR_PLL_CPU_633MHZ			(10)
++#define CNS3XXX_PWR_PLL_CPU_666MHZ			(11)
++#define CNS3XXX_PWR_PLL_CPU_700MHZ			(12)
++
++#define CNS3XXX_PWR_CPU_CLK_DIV_BY1			(0)
++#define CNS3XXX_PWR_CPU_CLK_DIV_BY2			(1)
++#define CNS3XXX_PWR_CPU_CLK_DIV_BY4			(2)
++
++/* Change DDR2 frequency */
++#define CNS3XXX_PWR_PLL_DDR2_200MHZ			(0)
++#define CNS3XXX_PWR_PLL_DDR2_266MHZ			(1)
++#define CNS3XXX_PWR_PLL_DDR2_333MHZ			(2)
++#define CNS3XXX_PWR_PLL_DDR2_400MHZ			(3)
++
++void cns3xxx_pwr_soft_rst(unsigned int block);
++void cns3xxx_pwr_clk_en(unsigned int block);
++int cns3xxx_cpu_clock(void);
++
++/*
++ * ARM11 MPCore interrupt sources (primary GIC)
++ */
++#define IRQ_TC11MP_GIC_START	32
++
++#define IRQ_CNS3XXX_PMU			(IRQ_TC11MP_GIC_START + 0)
++#define IRQ_CNS3XXX_SDIO		(IRQ_TC11MP_GIC_START + 1)
++#define IRQ_CNS3XXX_L2CC		(IRQ_TC11MP_GIC_START + 2)
++#define IRQ_CNS3XXX_RTC			(IRQ_TC11MP_GIC_START + 3)
++#define IRQ_CNS3XXX_I2S			(IRQ_TC11MP_GIC_START + 4)
++#define IRQ_CNS3XXX_PCM			(IRQ_TC11MP_GIC_START + 5)
++#define IRQ_CNS3XXX_SPI			(IRQ_TC11MP_GIC_START + 6)
++#define IRQ_CNS3XXX_I2C			(IRQ_TC11MP_GIC_START + 7)
++#define IRQ_CNS3XXX_CIM			(IRQ_TC11MP_GIC_START + 8)
++#define IRQ_CNS3XXX_GPU			(IRQ_TC11MP_GIC_START + 9)
++#define IRQ_CNS3XXX_LCD			(IRQ_TC11MP_GIC_START + 10)
++#define IRQ_CNS3XXX_GPIOA		(IRQ_TC11MP_GIC_START + 11)
++#define IRQ_CNS3XXX_GPIOB		(IRQ_TC11MP_GIC_START + 12)
++#define IRQ_CNS3XXX_UART0		(IRQ_TC11MP_GIC_START + 13)
++#define IRQ_CNS3XXX_UART1		(IRQ_TC11MP_GIC_START + 14)
++#define IRQ_CNS3XXX_UART2		(IRQ_TC11MP_GIC_START + 15)
++#define IRQ_CNS3XXX_ARM11		(IRQ_TC11MP_GIC_START + 16)
++
++#define IRQ_CNS3XXX_SW_STATUS		(IRQ_TC11MP_GIC_START + 17)
++#define IRQ_CNS3XXX_SW_R0TXC		(IRQ_TC11MP_GIC_START + 18)
++#define IRQ_CNS3XXX_SW_R0RXC		(IRQ_TC11MP_GIC_START + 19)
++#define IRQ_CNS3XXX_SW_R0QE		(IRQ_TC11MP_GIC_START + 20)
++#define IRQ_CNS3XXX_SW_R0QF		(IRQ_TC11MP_GIC_START + 21)
++#define IRQ_CNS3XXX_SW_R1TXC		(IRQ_TC11MP_GIC_START + 22)
++#define IRQ_CNS3XXX_SW_R1RXC		(IRQ_TC11MP_GIC_START + 23)
++#define IRQ_CNS3XXX_SW_R1QE		(IRQ_TC11MP_GIC_START + 24)
++#define IRQ_CNS3XXX_SW_R1QF		(IRQ_TC11MP_GIC_START + 25)
++#define IRQ_CNS3XXX_SW_PPE		(IRQ_TC11MP_GIC_START + 26)
++
++#define IRQ_CNS3XXX_CRYPTO		(IRQ_TC11MP_GIC_START + 27)
++#define IRQ_CNS3XXX_HCIE		(IRQ_TC11MP_GIC_START + 28)
++#define IRQ_CNS3XXX_PCIE0_DEVICE	(IRQ_TC11MP_GIC_START + 29)
++#define IRQ_CNS3XXX_PCIE1_DEVICE	(IRQ_TC11MP_GIC_START + 30)
++#define IRQ_CNS3XXX_USB_OTG		(IRQ_TC11MP_GIC_START + 31)
++#define IRQ_CNS3XXX_USB_EHCI		(IRQ_TC11MP_GIC_START + 32)
++#define IRQ_CNS3XXX_SATA		(IRQ_TC11MP_GIC_START + 33)
++#define IRQ_CNS3XXX_RAID		(IRQ_TC11MP_GIC_START + 34)
++#define IRQ_CNS3XXX_SMC			(IRQ_TC11MP_GIC_START + 35)
++
++#define IRQ_CNS3XXX_DMAC_ABORT		(IRQ_TC11MP_GIC_START + 36)
++#define IRQ_CNS3XXX_DMAC0		(IRQ_TC11MP_GIC_START + 37)
++#define IRQ_CNS3XXX_DMAC1		(IRQ_TC11MP_GIC_START + 38)
++#define IRQ_CNS3XXX_DMAC2		(IRQ_TC11MP_GIC_START + 39)
++#define IRQ_CNS3XXX_DMAC3		(IRQ_TC11MP_GIC_START + 40)
++#define IRQ_CNS3XXX_DMAC4		(IRQ_TC11MP_GIC_START + 41)
++#define IRQ_CNS3XXX_DMAC5		(IRQ_TC11MP_GIC_START + 42)
++#define IRQ_CNS3XXX_DMAC6		(IRQ_TC11MP_GIC_START + 43)
++#define IRQ_CNS3XXX_DMAC7		(IRQ_TC11MP_GIC_START + 44)
++#define IRQ_CNS3XXX_DMAC8		(IRQ_TC11MP_GIC_START + 45)
++#define IRQ_CNS3XXX_DMAC9		(IRQ_TC11MP_GIC_START + 46)
++#define IRQ_CNS3XXX_DMAC10		(IRQ_TC11MP_GIC_START + 47)
++#define IRQ_CNS3XXX_DMAC11		(IRQ_TC11MP_GIC_START + 48)
++#define IRQ_CNS3XXX_DMAC12		(IRQ_TC11MP_GIC_START + 49)
++#define IRQ_CNS3XXX_DMAC13		(IRQ_TC11MP_GIC_START + 50)
++#define IRQ_CNS3XXX_DMAC14		(IRQ_TC11MP_GIC_START + 51)
++#define IRQ_CNS3XXX_DMAC15		(IRQ_TC11MP_GIC_START + 52)
++#define IRQ_CNS3XXX_DMAC16		(IRQ_TC11MP_GIC_START + 53)
++#define IRQ_CNS3XXX_DMAC17		(IRQ_TC11MP_GIC_START + 54)
++
++#define IRQ_CNS3XXX_PCIE0_RC		(IRQ_TC11MP_GIC_START + 55)
++#define IRQ_CNS3XXX_PCIE1_RC		(IRQ_TC11MP_GIC_START + 56)
++#define IRQ_CNS3XXX_TIMER0		(IRQ_TC11MP_GIC_START + 57)
++#define IRQ_CNS3XXX_TIMER1		(IRQ_TC11MP_GIC_START + 58)
++#define IRQ_CNS3XXX_USB_OHCI		(IRQ_TC11MP_GIC_START + 59)
++#define IRQ_CNS3XXX_TIMER2		(IRQ_TC11MP_GIC_START + 60)
++#define IRQ_CNS3XXX_EXTERNAL_PIN0	(IRQ_TC11MP_GIC_START + 61)
++#define IRQ_CNS3XXX_EXTERNAL_PIN1	(IRQ_TC11MP_GIC_START + 62)
++#define IRQ_CNS3XXX_EXTERNAL_PIN2	(IRQ_TC11MP_GIC_START + 63)
++
++#define NR_IRQS_CNS3XXX			(IRQ_TC11MP_GIC_START + 64)
++
++#endif	/* __MACH_BOARD_CNS3XXX_H */
+diff --git a/arch/arm/mach-cns3xxx/cns3xxx_fiq.S b/arch/arm/mach-cns3xxx/cns3xxx_fiq.S
+new file mode 100644
+index 000000000..b1155ef57
+--- /dev/null
++++ b/arch/arm/mach-cns3xxx/cns3xxx_fiq.S
+@@ -0,0 +1,87 @@
++/*
++ *  Copyright (C) 2012 Gateworks Corporation
++ *      Chris Lang <clang@gateworks.com>
++ *
++ * This program is free software; you can redistribute it and/or modify
++ * it under the terms of the GNU General Public License version 2 as
++ * published by the Free Software Foundation.
++ */
++#include <linux/linkage.h>
++#include <asm/assembler.h>
++#include <asm/asm-offsets.h>
++
++#define D_CACHE_LINE_SIZE 32
++
++	.text
++
++/*
++ * R8  - DMA Start Address
++ * R9  - DMA Length
++ * R10 - DMA Direction
++ * R11 - DMA type
++ * R12 - fiq_buffer Address
++*/
++
++	.global	cns3xxx_fiq_end
++ENTRY(cns3xxx_fiq_start)
++	str	r8, [r13]
++
++	ldmia	r12, {r8, r9, r10}
++	and	r11, r10, #0x3000000
++	and	r10, r10, #0xff
++
++	teq	r11, #0x1000000
++	beq	cns3xxx_dma_map_area
++	teq	r11, #0x2000000
++	beq	cns3xxx_dma_unmap_area
++	/* fall through */
++cns3xxx_dma_flush_range:
++	bic	r8, r8, #D_CACHE_LINE_SIZE - 1
++1:
++	mcr	p15, 0, r8, c7, c14, 1		@ clean & invalidate D line
++	add	r8, r8, #D_CACHE_LINE_SIZE
++	cmp	r8, r9
++	blo	1b
++	/* fall through */
++cns3xxx_fiq_exit:
++	mov	r8, #0
++	str	r8, [r12, #8]
++	mcr	p15, 0, r8, c7, c10, 4		@ drain write buffer
++	subs	pc, lr, #4
++
++cns3xxx_dma_map_area:
++	add	r9, r9, r8
++	teq	r10, #DMA_FROM_DEVICE
++	beq	cns3xxx_dma_inv_range
++	teq	r10, #DMA_TO_DEVICE
++	bne	cns3xxx_dma_flush_range
++	/* fall through */
++cns3xxx_dma_clean_range:
++	bic	r8, r8, #D_CACHE_LINE_SIZE - 1
++1:
++	mcr	p15, 0, r8, c7, c10, 1		@ clean D line
++	add	r8, r8, #D_CACHE_LINE_SIZE
++	cmp	r8, r9
++	blo	1b
++	b	cns3xxx_fiq_exit
++
++cns3xxx_dma_unmap_area:
++	add	r9, r9, r8
++	teq	r10, #DMA_TO_DEVICE
++	beq	cns3xxx_fiq_exit
++	/* fall through */
++cns3xxx_dma_inv_range:
++	tst	r8, #D_CACHE_LINE_SIZE - 1
++	bic	r8, r8, #D_CACHE_LINE_SIZE - 1
++	mcrne	p15, 0, r8, c7, c10, 1		@ clean D line
++	tst	r9, #D_CACHE_LINE_SIZE - 1
++	bic	r9, r9, #D_CACHE_LINE_SIZE - 1
++	mcrne	p15, 0, r9, c7, c14, 1		@ clean & invalidate D line
++1:
++	mcr	p15, 0, r8, c7, c6, 1		@ invalidate D line
++	add	r8, r8, #D_CACHE_LINE_SIZE
++	cmp	r8, r9
++	blo	1b
++	b	cns3xxx_fiq_exit
++
++cns3xxx_fiq_end:
+diff --git a/arch/arm/mach-cns3xxx/core.c b/arch/arm/mach-cns3xxx/core.c
+new file mode 100644
+index 000000000..a4061a9cc
+--- /dev/null
++++ b/arch/arm/mach-cns3xxx/core.c
+@@ -0,0 +1,410 @@
++// SPDX-License-Identifier: GPL-2.0-only
++/*
++ * Copyright 1999 - 2003 ARM Limited
++ * Copyright 2000 Deep Blue Solutions Ltd
++ * Copyright 2008 Cavium Networks
++ */
++
++#include <linux/init.h>
++#include <linux/interrupt.h>
++#include <linux/clockchips.h>
++#include <linux/io.h>
++#include <linux/irqchip/arm-gic.h>
++#include <linux/of.h>
++#include <linux/of_fdt.h>
++#include <linux/libfdt_env.h>
++#include <linux/of_platform.h>
++#include <linux/platform_device.h>
++#include <asm/mach/arch.h>
++#include <asm/mach/map.h>
++#include <asm/mach/time.h>
++#include <asm/mach/irq.h>
++#include <asm/hardware/cache-l2x0.h>
++//#include <mach/irqs.h>
++#include <linux/platform_data/cns3xxx.h>
++#include "core.h"
++#include <mach/pm.h>
++
++static struct map_desc cns3xxx_io_desc[] __initdata = {
++	{
++		.virtual	= CNS3XXX_TC11MP_SCU_BASE_VIRT,
++		.pfn		= __phys_to_pfn(CNS3XXX_TC11MP_SCU_BASE),
++		.length		= MAX(SZ_8K, PAGE_SIZE),
++		.type		= MT_DEVICE,
++	}, {
++		.virtual	= CNS3XXX_TIMER1_2_3_BASE_VIRT,
++		.pfn		= __phys_to_pfn(CNS3XXX_TIMER1_2_3_BASE),
++		.length		= MAX(SZ_4K, PAGE_SIZE),
++		.type		= MT_DEVICE,
++	}, {
++		.virtual	= CNS3XXX_MISC_BASE_VIRT,
++		.pfn		= __phys_to_pfn(CNS3XXX_MISC_BASE),
++		.length		= MAX(SZ_4K, PAGE_SIZE),
++		.type		= MT_DEVICE,
++	}, {
++	        .virtual        = CNS3XXX_GPIOA_BASE_VIRT,
++		.pfn            = __phys_to_pfn(CNS3XXX_GPIOA_BASE),
++		.length         = PAGE_SIZE,
++		.type           = MT_DEVICE,
++	}, {
++	        .virtual        = CNS3XXX_GPIOB_BASE_VIRT,
++		.pfn            = __phys_to_pfn(CNS3XXX_GPIOB_BASE),
++		.length         = PAGE_SIZE,
++		.type           = MT_DEVICE,
++	}, {
++		.virtual	= CNS3XXX_PM_BASE_VIRT,
++		.pfn		= __phys_to_pfn(CNS3XXX_PM_BASE),
++		.length		= MAX(SZ_4K, PAGE_SIZE),
++		.type		= MT_DEVICE,
++	}, {
++		.virtual	= CNS3XXX_SSP_BASE_VIRT,
++		.pfn		= __phys_to_pfn(CNS3XXX_SSP_BASE),
++		.length		= SZ_64K,
++		.type		= MT_DEVICE,
++	}, {
++		.virtual	= CNS3XXX_USB_BASE_VIRT,
++		.pfn		= __phys_to_pfn(CNS3XXX_USB_BASE),
++		.length		= SZ_64K,
++		.type		= MT_DEVICE,
++#ifdef CONFIG_PCI
++	}, {
++		.virtual	= CNS3XXX_PCIE0_HOST_BASE_VIRT,
++		.pfn		= __phys_to_pfn(CNS3XXX_PCIE0_HOST_BASE),
++		.length		= MAX(SZ_4K, PAGE_SIZE),
++		.type		= MT_DEVICE,
++	}, {
++		.virtual	= CNS3XXX_PCIE0_CFG0_BASE_VIRT,
++		.pfn		= __phys_to_pfn(CNS3XXX_PCIE0_CFG0_BASE),
++		.length		= MAX(SZ_4K, PAGE_SIZE), /* really 4 KiB at offset 32 KiB */
++		.type		= MT_DEVICE,
++	}, {
++		.virtual	= CNS3XXX_PCIE0_CFG1_BASE_VIRT,
++		.pfn		= __phys_to_pfn(CNS3XXX_PCIE0_CFG1_BASE),
++		.length		= SZ_16M,
++		.type		= MT_DEVICE,
++	}, {
++		.virtual	= CNS3XXX_PCIE1_HOST_BASE_VIRT,
++		.pfn		= __phys_to_pfn(CNS3XXX_PCIE1_HOST_BASE),
++		.length		= SZ_64K,
++		.type		= MT_DEVICE,
++	}, {
++		.virtual	= CNS3XXX_PCIE1_CFG0_BASE_VIRT,
++		.pfn		= __phys_to_pfn(CNS3XXX_PCIE1_CFG0_BASE),
++		.length		= SZ_64K, /* really 4 KiB at offset 32 KiB */
++		.type		= MT_DEVICE,
++	}, {
++		.virtual	= CNS3XXX_PCIE1_CFG1_BASE_VIRT,
++		.pfn		= __phys_to_pfn(CNS3XXX_PCIE1_CFG1_BASE),
++		.length		= SZ_16M,
++		.type		= MT_DEVICE,
++#endif
++	},
++};
++
++void __init cns3xxx_map_io(void)
++{
++	iotable_init(cns3xxx_io_desc, ARRAY_SIZE(cns3xxx_io_desc));
++}
++
++/* used by entry-macro.S */
++void __init cns3xxx_init_irq(void)
++{
++	/*
++	 * The board boots without a DTB (ATAGS only), so build a minimal
++	 * GIC device node for the legacy gic_of_init() path.
++	 */
++	struct device_node *gic_np;
++	struct property *reg_prop;
++	u32 *reg;
++
++	gic_np = kzalloc(sizeof(*gic_np), GFP_KERNEL);
++	if (!gic_np)
++		return;
++	of_node_init(gic_np);
++
++	reg_prop = kzalloc(sizeof(*reg_prop) + 4 * sizeof(u32) + 1,
++			   GFP_KERNEL);
++	if (!reg_prop) {
++		kfree(gic_np);
++		return;
++	}
++	reg_prop->name = "reg";
++	reg_prop->length = 4 * sizeof(u32);
++	reg_prop->value = (char *)(reg_prop + 1);
++	reg = (u32 *)reg_prop->value;
++	reg[0] = cpu_to_fdt32(CNS3XXX_TC11MP_GIC_DIST_BASE_VIRT);
++	reg[1] = cpu_to_fdt32(SZ_4K);
++	reg[2] = cpu_to_fdt32(CNS3XXX_TC11MP_GIC_CPU_BASE_VIRT);
++	reg[3] = cpu_to_fdt32(SZ_4K);
++	gic_np->properties = reg_prop;
++	gic_np->parent = of_root;
++
++	of_attach_node(gic_np);
++
++	gic_of_init(gic_np, NULL);
++}
++
++void cns3xxx_power_off(void)
++{
++	u32 __iomem *pm_base = IOMEM(CNS3XXX_PM_BASE_VIRT);
++	u32 clkctrl;
++
++	printk(KERN_INFO "powering system down...\n");
++
++	clkctrl = readl(pm_base + PM_SYS_CLK_CTRL_OFFSET);
++	clkctrl &= 0xfffff1ff;
++	clkctrl |= (0x5 << 9);		/* Hibernate */
++	writel(clkctrl, pm_base + PM_SYS_CLK_CTRL_OFFSET);
++
++}
++
++/*
++ * Timer
++ */
++static void __iomem *cns3xxx_tmr1;
++
++static int cns3xxx_shutdown(struct clock_event_device *clk)
++{
++	writel(0, cns3xxx_tmr1 + TIMER1_2_CONTROL_OFFSET);
++	return 0;
++}
++
++static int cns3xxx_set_oneshot(struct clock_event_device *clk)
++{
++	unsigned long ctrl = readl(cns3xxx_tmr1 + TIMER1_2_CONTROL_OFFSET);
++
++	/* period set, and timer enabled in 'next_event' hook */
++	ctrl |= (1 << 2) | (1 << 9);
++	writel(0, cns3xxx_tmr1 + TIMER1_AUTO_RELOAD_OFFSET);
++	writel(ctrl, cns3xxx_tmr1 + TIMER1_2_CONTROL_OFFSET);
++	return 0;
++}
++
++int cns3xxx_set_periodic(struct clock_event_device *clk)
++{
++	unsigned long ctrl = readl(cns3xxx_tmr1 + TIMER1_2_CONTROL_OFFSET);
++	int pclk = cns3xxx_cpu_clock() / 8;
++	int reload;
++	reload = pclk * 1000000 / HZ;
++	pr_info ("cns3xxx_set_periodic reload: %u\n", reload);
++	writel(reload, cns3xxx_tmr1 + TIMER1_AUTO_RELOAD_OFFSET);
++	ctrl |= (1 << 0) | (1 << 2) | (1 << 9);
++	writel(ctrl, cns3xxx_tmr1 + TIMER1_2_CONTROL_OFFSET);
++	return 0;
++}
++
++static int cns3xxx_timer_set_next_event(unsigned long evt,
++					struct clock_event_device *unused)
++{
++	unsigned long ctrl = readl(cns3xxx_tmr1 + TIMER1_2_CONTROL_OFFSET);
++
++	writel(evt, cns3xxx_tmr1 + TIMER1_AUTO_RELOAD_OFFSET);
++	writel(ctrl | (1 << 0), cns3xxx_tmr1 + TIMER1_2_CONTROL_OFFSET);
++
++	return 0;
++}
++
++static struct clock_event_device cns3xxx_tmr1_clockevent = {
++	.name			= "cns3xxx timer1",
++	.features		= CLOCK_EVT_FEAT_PERIODIC |
++				  CLOCK_EVT_FEAT_ONESHOT,
++	.set_state_shutdown	= cns3xxx_shutdown,
++	.set_state_periodic	= cns3xxx_set_periodic,
++	.set_state_oneshot	= cns3xxx_set_oneshot,
++	.tick_resume		= cns3xxx_shutdown,
++	.set_next_event		= cns3xxx_timer_set_next_event,
++	.rating			= 300,
++	.cpumask		= cpu_possible_mask,
++};
++
++static void __init cns3xxx_clockevents_init(unsigned int timer_irq)
++{
++	cns3xxx_tmr1_clockevent.irq = timer_irq;
++	clockevents_config_and_register(&cns3xxx_tmr1_clockevent,
++					(cns3xxx_cpu_clock() >> 3) * 1000000,
++					0xf, 0xffffffff);
++}
++
++/*
++ * IRQ handler for the timer
++ */
++static irqreturn_t cns3xxx_timer_interrupt(int irq, void *dev_id)
++{
++	struct clock_event_device *evt = &cns3xxx_tmr1_clockevent;
++	u32 __iomem *stat = cns3xxx_tmr1 + TIMER1_2_INTERRUPT_STATUS_OFFSET;
++	u32 val;
++
++	/* Clear the interrupt */
++	val = readl(stat);
++	writel(val & ~(1 << 2), stat);
++
++	evt->event_handler(evt);
++
++	return IRQ_HANDLED;
++}
++
++/*
++ * Set up the clock source and clock events devices
++ */
++static void __init __cns3xxx_timer_init(unsigned int timer_irq)
++{
++	u32 val;
++	u32 irq_mask;
++
++	/*
++	 * Initialise to a known state (all timers off)
++	 */
++
++	/* disable timer1 and timer2 */
++	writel(0, cns3xxx_tmr1 + TIMER1_2_CONTROL_OFFSET);
++	/* stop free running timer3 */
++	writel(0, cns3xxx_tmr1 + TIMER_FREERUN_CONTROL_OFFSET);
++
++	/* timer1 */
++	writel(0x5C800, cns3xxx_tmr1 + TIMER1_COUNTER_OFFSET);
++	writel(0x5C800, cns3xxx_tmr1 + TIMER1_AUTO_RELOAD_OFFSET);
++
++	writel(0, cns3xxx_tmr1 + TIMER1_MATCH_V1_OFFSET);
++	writel(0, cns3xxx_tmr1 + TIMER1_MATCH_V2_OFFSET);
++
++	/* mask irq, non-mask timer1 overflow */
++	irq_mask = readl(cns3xxx_tmr1 + TIMER1_2_INTERRUPT_MASK_OFFSET);
++	irq_mask &= ~(1 << 2);
++	irq_mask |= 0x03;
++	writel(irq_mask, cns3xxx_tmr1 + TIMER1_2_INTERRUPT_MASK_OFFSET);
++
++	/* down counter */
++	val = readl(cns3xxx_tmr1 + TIMER1_2_CONTROL_OFFSET);
++	val |= (1 << 9);
++	writel(val, cns3xxx_tmr1 + TIMER1_2_CONTROL_OFFSET);
++
++	/* timer2 */
++	writel(0, cns3xxx_tmr1 + TIMER2_MATCH_V1_OFFSET);
++	writel(0, cns3xxx_tmr1 + TIMER2_MATCH_V2_OFFSET);
++
++	/* mask irq */
++	irq_mask = readl(cns3xxx_tmr1 + TIMER1_2_INTERRUPT_MASK_OFFSET);
++	irq_mask |= ((1 << 3) | (1 << 4) | (1 << 5));
++	writel(irq_mask, cns3xxx_tmr1 + TIMER1_2_INTERRUPT_MASK_OFFSET);
++
++	/* down counter */
++	val = readl(cns3xxx_tmr1 + TIMER1_2_CONTROL_OFFSET);
++	val |= (1 << 10);
++	writel(val, cns3xxx_tmr1 + TIMER1_2_CONTROL_OFFSET);
++
++	/* Make irqs happen for the system timer */
++	if (request_irq(timer_irq, cns3xxx_timer_interrupt,
++			IRQF_TIMER | IRQF_IRQPOLL, "timer", NULL))
++		pr_err("Failed to request irq %d (timer)\n", timer_irq);
++
++	cns3xxx_clockevents_init(timer_irq);
++}
++
++void __init cns3xxx_timer_init(void)
++{
++	cns3xxx_tmr1 = IOMEM(CNS3XXX_TIMER1_2_3_BASE_VIRT);
++
++	__cns3xxx_timer_init(IRQ_CNS3XXX_TIMER0);
++}
++
++#ifdef CONFIG_CACHE_L2X0
++
++void __init cns3xxx_l2x0_init(void)
++{
++	void __iomem *base = ioremap(CNS3XXX_L2C_BASE, MAX(SZ_4K, PAGE_SIZE));
++	u32 val;
++
++	if (WARN_ON(!base))
++		return;
++
++	/*
++	 * Tag RAM Control register
++	 *
++	 * bit[10:8]	- 1 cycle of write accesses latency
++	 * bit[6:4]	- 1 cycle of read accesses latency
++	 * bit[3:0]	- 1 cycle of setup latency
++	 *
++	 * 1 cycle of latency for setup, read and write accesses
++	 */
++	val = readl(base + L310_TAG_LATENCY_CTRL);
++	val &= 0xfffff888;
++	writel(val, base + L310_TAG_LATENCY_CTRL);
++
++	/*
++	 * Data RAM Control register
++	 *
++	 * bit[10:8]	- 1 cycles of write accesses latency
++	 * bit[6:4]	- 1 cycles of read accesses latency
++	 * bit[3:0]	- 1 cycle of setup latency
++	 *
++	 * 1 cycle of latency for setup, read and write accesses
++	 */
++	val = readl(base + L310_DATA_LATENCY_CTRL);
++	val &= 0xfffff888;
++	writel(val, base + L310_DATA_LATENCY_CTRL);
++
++	/* 32 KiB, 8-way, parity disable */
++	l2x0_init(base, 0x00500000, 0xfe0f0fff);
++}
++
++#endif /* CONFIG_CACHE_L2X0 */
++
++static void __init cns3xxx_init(void)
++{
++	struct device_node *dn;
++
++	cns3xxx_l2x0_init();
++
++	dn = of_find_compatible_node(NULL, NULL, "cavium,cns3420-ahci");
++	if (of_device_is_available(dn)) {
++		u32 tmp;
++	
++		tmp = __raw_readl(MISC_SATA_POWER_MODE);
++		tmp |= 0x1 << 16; /* Disable SATA PHY 0 from SLUMBER Mode */
++		tmp |= 0x1 << 17; /* Disable SATA PHY 1 from SLUMBER Mode */
++		__raw_writel(tmp, MISC_SATA_POWER_MODE);
++	
++		/* Enable SATA PHY */
++		cns3xxx_pwr_power_up(0x1 << PM_PLL_HM_PD_CTRL_REG_OFFSET_SATA_PHY0);
++		cns3xxx_pwr_power_up(0x1 << PM_PLL_HM_PD_CTRL_REG_OFFSET_SATA_PHY1);
++	
++		/* Enable SATA Clock */
++		cns3xxx_pwr_clk_en(0x1 << PM_CLK_GATE_REG_OFFSET_SATA);
++	
++		/* De-Asscer SATA Reset */
++		cns3xxx_pwr_soft_rst(CNS3XXX_PWR_SOFTWARE_RST(SATA));
++	}
++	of_node_put(dn);
++
++	dn = of_find_compatible_node(NULL, NULL, "cavium,cns3420-sdhci");
++	if (of_device_is_available(dn)) {
++		u32 __iomem *gpioa = IOMEM(CNS3XXX_MISC_BASE_VIRT + 0x0014);
++		u32 gpioa_pins = __raw_readl(gpioa);
++	
++		/* MMC/SD pins share with GPIOA */
++		gpioa_pins |= 0x1fff0004;
++	
++		cns3xxx_pwr_clk_en(CNS3XXX_PWR_CLK_EN(SDIO));
++		cns3xxx_pwr_soft_rst(CNS3XXX_PWR_SOFTWARE_RST(SDIO));
++	}
++	of_node_put(dn);
++
++	pm_power_off = cns3xxx_power_off;
++
++}
++
++static const char *const cns3xxx_dt_compat[] __initconst = {
++	"cavium,cns3410",
++	"cavium,cns3420",
++	NULL,
++};
++
++DT_MACHINE_START(CNS3XXX_DT, "Cavium Networks CNS3xxx")
++	.dt_compat	= cns3xxx_dt_compat,
++	.map_io		= cns3xxx_map_io,
++	.init_irq	= cns3xxx_init_irq,
++	.init_time	= cns3xxx_timer_init,
++	.init_machine	= cns3xxx_init,
++	.init_late	= cns3xxx_pcie_init_late,
++	.restart	= cns3xxx_restart,
++MACHINE_END
+diff --git a/arch/arm/mach-cns3xxx/core.h b/arch/arm/mach-cns3xxx/core.h
+new file mode 100644
+index 000000000..a96eabaea
+--- /dev/null
++++ b/arch/arm/mach-cns3xxx/core.h
+@@ -0,0 +1,34 @@
++/* SPDX-License-Identifier: GPL-2.0-only */
++/*
++ * Copyright 2000 Deep Blue Solutions Ltd
++ * Copyright 2004 ARM Limited
++ * Copyright 2008 Cavium Networks
++ */
++
++#ifndef __CNS3XXX_CORE_H
++#define __CNS3XXX_CORE_H
++
++#include <linux/reboot.h>
++#include <linux/clockchips.h>
++
++extern void cns3xxx_timer_init(void);
++
++#ifdef CONFIG_CACHE_L2X0
++void __init cns3xxx_l2x0_init(void);
++#else
++static inline void cns3xxx_l2x0_init(void) {}
++#endif /* CONFIG_CACHE_L2X0 */
++
++#ifdef CONFIG_PCI
++extern void __init cns3xxx_pcie_init_late(void);
++#else
++static inline void __init cns3xxx_pcie_init_late(void) {}
++#endif
++
++void __init cns3xxx_map_io(void);
++void __init cns3xxx_init_irq(void);
++void cns3xxx_power_off(void);
++void cns3xxx_restart(enum reboot_mode, const char *);
++int cns3xxx_set_periodic(struct clock_event_device *clk);
++
++#endif /* __CNS3XXX_CORE_H */
+diff --git a/arch/arm/mach-cns3xxx/devices.c b/arch/arm/mach-cns3xxx/devices.c
+new file mode 100644
+index 000000000..5b506b58e
+--- /dev/null
++++ b/arch/arm/mach-cns3xxx/devices.c
+@@ -0,0 +1,117 @@
++// SPDX-License-Identifier: GPL-2.0-only
++/*
++ * CNS3xxx common devices
++ *
++ * Copyright 2008 Cavium Networks
++ *		  Scott Shu
++ * Copyright 2010 MontaVista Software, LLC.
++ *		  Anton Vorontsov <avorontsov@mvista.com>
++ */
++
++#include <linux/io.h>
++#include <linux/init.h>
++#include <linux/compiler.h>
++#include <linux/dma-mapping.h>
++#include <linux/platform_device.h>
++//#include <mach/irqs.h>
++#include <linux/platform_data/cns3xxx.h>
++#include <mach/pm.h>
++#include "core.h"
++#include "devices.h"
++
++/*
++ * AHCI
++ */
++static struct resource cns3xxx_ahci_resource[] = {
++	[0] = {
++		.start	= CNS3XXX_SATA2_BASE,
++		.end	= CNS3XXX_SATA2_BASE + CNS3XXX_SATA2_SIZE - 1,
++		.flags	= IORESOURCE_MEM,
++	},
++	[1] = {
++		.start	= IRQ_CNS3XXX_SATA,
++		.end	= IRQ_CNS3XXX_SATA,
++		.flags	= IORESOURCE_IRQ,
++	},
++};
++
++static u64 cns3xxx_ahci_dmamask = DMA_BIT_MASK(32);
++
++static struct platform_device cns3xxx_ahci_pdev = {
++	.name		= "ahci",
++	.id		= 0,
++	.resource	= cns3xxx_ahci_resource,
++	.num_resources	= ARRAY_SIZE(cns3xxx_ahci_resource),
++	.dev		= {
++		.dma_mask		= &cns3xxx_ahci_dmamask,
++		.coherent_dma_mask	= DMA_BIT_MASK(32),
++	},
++};
++
++void __init cns3xxx_ahci_init(void)
++{
++	u32 tmp;
++
++	tmp = __raw_readl(MISC_SATA_POWER_MODE);
++	tmp |= 0x1 << 16; /* Disable SATA PHY 0 from SLUMBER Mode */
++	tmp |= 0x1 << 17; /* Disable SATA PHY 1 from SLUMBER Mode */
++	__raw_writel(tmp, MISC_SATA_POWER_MODE);
++
++	/* Enable SATA PHY */
++	cns3xxx_pwr_power_up(0x1 << PM_PLL_HM_PD_CTRL_REG_OFFSET_SATA_PHY0);
++	cns3xxx_pwr_power_up(0x1 << PM_PLL_HM_PD_CTRL_REG_OFFSET_SATA_PHY1);
++
++	/* Enable SATA Clock */
++	cns3xxx_pwr_clk_en(0x1 << PM_CLK_GATE_REG_OFFSET_SATA);
++
++	/* De-Asscer SATA Reset */
++	cns3xxx_pwr_soft_rst(CNS3XXX_PWR_SOFTWARE_RST(SATA));
++
++	platform_device_register(&cns3xxx_ahci_pdev);
++}
++
++/*
++ * SDHCI
++ */
++static struct resource cns3xxx_sdhci_resources[] = {
++	[0] = {
++		.start = CNS3XXX_SDIO_BASE,
++		.end   = CNS3XXX_SDIO_BASE + SZ_4K - 1,
++		.flags = IORESOURCE_MEM,
++	},
++	[1] = {
++		.start = IRQ_CNS3XXX_SDIO,
++		.end   = IRQ_CNS3XXX_SDIO,
++		.flags = IORESOURCE_IRQ,
++	},
++};
++
++static struct platform_device cns3xxx_sdhci_pdev = {
++	.name		= "sdhci-cns3xxx",
++	.id		= 0,
++	.num_resources	= ARRAY_SIZE(cns3xxx_sdhci_resources),
++	.resource	= cns3xxx_sdhci_resources,
++};
++
++void __init cns3xxx_sdhci_init(void)
++{
++        u32 __iomem *gpioa = IOMEM(CNS3XXX_MISC_BASE_VIRT + 0x0014);  // MISC_GPIOA_PIN_DISABLE_OFFSET
++	u32 gpioa_pins = __raw_readl(gpioa);
++
++#ifdef CONFIG_MACH_SEAGATE_CENTRAL
++	printk (" %s WARNING : Loading the sdhci driver will stop usb working\n", __FUNCTION__);
++	printk ("    on the Seagate Central. \n");
++#endif
++	/*
++	 * N.B. The following register change disables USB support
++	 * on Seagate Central Single Drive NAS so use with caution.
++	 */
++	/* MMC/SD pins share with GPIOA */
++	gpioa_pins |= 0x1fff0004;
++	__raw_writel(gpioa_pins, gpioa);
++
++	cns3xxx_pwr_clk_en(CNS3XXX_PWR_CLK_EN(SDIO));
++	cns3xxx_pwr_soft_rst(CNS3XXX_PWR_SOFTWARE_RST(SDIO));
++
++	platform_device_register(&cns3xxx_sdhci_pdev);
++}
+diff --git a/arch/arm/mach-cns3xxx/devices.h b/arch/arm/mach-cns3xxx/devices.h
+new file mode 100644
+index 000000000..ab16530d0
+--- /dev/null
++++ b/arch/arm/mach-cns3xxx/devices.h
+@@ -0,0 +1,17 @@
++/* SPDX-License-Identifier: GPL-2.0-only */
++/*
++ * CNS3xxx common devices
++ *
++ * Copyright 2008 Cavium Networks
++ *		  Scott Shu
++ * Copyright 2010 MontaVista Software, LLC.
++ *		  Anton Vorontsov <avorontsov@mvista.com>
++ */
++
++#ifndef __CNS3XXX_DEVICES_H_
++#define __CNS3XXX_DEVICES_H_
++
++void __init cns3xxx_ahci_init(void);
++void __init cns3xxx_sdhci_init(void);
++
++#endif /* __CNS3XXX_DEVICES_H_ */
+diff --git a/arch/arm/mach-cns3xxx/gpio.c b/arch/arm/mach-cns3xxx/gpio.c
+new file mode 100644
+index 000000000..bdf930a79
+--- /dev/null
++++ b/arch/arm/mach-cns3xxx/gpio.c
+@@ -0,0 +1,295 @@
++/*
++ * Copyright 2012 Gateworks Corporation
++ *     Chris Lang <clang@gateworks.com>
++ *     Tim Harvey <tharvey@gateworks.com>
++ *
++ * This file is free software; you can redistribute it and/or modify
++ * it under the terms of the GNU General Public License, Version 2, as
++ * published by the Free Software Foundation.
++ */
++
++#include <linux/module.h>
++#include <linux/init.h>
++#include <linux/interrupt.h>
++#include <linux/irqchip/chained_irq.h>
++#include <linux/io.h>
++#include <linux/gpio.h>
++#include <linux/irq.h>
++#include <linux/irqdomain.h>
++
++#include <asm/mach/irq.h>
++
++void __init cns3xxx_gpio_init(int gpio_base, int ngpio,
++	u32 base, int irq, int secondary_irq_base);
++
++/*
++ * Registers
++ */
++#define GPIO_INPUT                          0x04
++#define GPIO_DIR                            0x08
++#define GPIO_SET                            0x10
++#define GPIO_CLEAR                          0x14
++#define GPIO_INTERRUPT_ENABLE               0x20
++#define GPIO_INTERRUPT_RAW_STATUS           0x24
++#define GPIO_INTERRUPT_MASKED_STATUS        0x28
++#define GPIO_INTERRUPT_MASK                 0x2C
++#define GPIO_INTERRUPT_CLEAR                0x30
++#define GPIO_INTERRUPT_TRIGGER_METHOD       0x34
++#define GPIO_INTERRUPT_TRIGGER_BOTH_EDGES   0x38
++#define GPIO_INTERRUPT_TRIGGER_TYPE         0x3C
++
++#define GPIO_INTERRUPT_TRIGGER_METHOD_EDGE  0
++#define GPIO_INTERRUPT_TRIGGER_METHOD_LEVEL 1
++#define GPIO_INTERRUPT_TRIGGER_EDGE_SINGLE  0
++#define GPIO_INTERRUPT_TRIGGER_EDGE_BOTH    1
++#define GPIO_INTERRUPT_TRIGGER_TYPE_RISING  0
++#define GPIO_INTERRUPT_TRIGGER_TYPE_FALLING 1
++#define GPIO_INTERRUPT_TRIGGER_TYPE_HIGH    0
++#define GPIO_INTERRUPT_TRIGGER_TYPE_LOW     1
++
++struct cns3xxx_gpio_chip {
++	struct gpio_chip    chip;
++	struct irq_domain   *domain;
++	spinlock_t          lock;
++	void __iomem        *base;
++};
++
++static struct cns3xxx_gpio_chip cns3xxx_gpio_chips[2];
++static int cns3xxx_gpio_chip_count;
++
++static inline void
++__set_direction(struct cns3xxx_gpio_chip *cchip, unsigned pin, int input)
++{
++	u32 reg;
++
++	reg = __raw_readl(cchip->base + GPIO_DIR);
++	if (input)
++		reg &= ~(1 << pin);
++	else
++		reg |= (1 << pin);
++	__raw_writel(reg, cchip->base + GPIO_DIR);
++}
++
++/*
++ * GENERIC_GPIO primatives
++ */
++static int cns3xxx_gpio_direction_input(struct gpio_chip *chip, unsigned pin)
++{
++	struct cns3xxx_gpio_chip *cchip =
++		container_of(chip, struct cns3xxx_gpio_chip, chip);
++	unsigned long flags;
++
++	spin_lock_irqsave(&cchip->lock, flags);
++	__set_direction(cchip, pin, 1);
++	spin_unlock_irqrestore(&cchip->lock, flags);
++
++	return 0;
++}
++
++static int cns3xxx_gpio_get(struct gpio_chip *chip, unsigned pin)
++{
++	struct cns3xxx_gpio_chip *cchip =
++		container_of(chip, struct cns3xxx_gpio_chip, chip);
++	int val;
++
++	val = ((__raw_readl(cchip->base + GPIO_INPUT) >> pin) & 0x1);
++
++	return val;
++}
++
++static int cns3xxx_gpio_direction_output(struct gpio_chip *chip, unsigned pin, int level)
++{
++	struct cns3xxx_gpio_chip *cchip =
++		container_of(chip, struct cns3xxx_gpio_chip, chip);
++	unsigned long flags;
++
++	spin_lock_irqsave(&cchip->lock, flags);
++	if (level)
++		__raw_writel(1 << pin, cchip->base + GPIO_SET);
++	else
++		__raw_writel(1 << pin, cchip->base + GPIO_CLEAR);
++	__set_direction(cchip, pin, 0);
++	spin_unlock_irqrestore(&cchip->lock, flags);
++
++	return 0;
++}
++
++static void cns3xxx_gpio_set(struct gpio_chip *chip, unsigned pin,
++	int level)
++{
++	struct cns3xxx_gpio_chip *cchip =
++		container_of(chip, struct cns3xxx_gpio_chip, chip);
++
++	if (level)
++		__raw_writel(1 << pin, cchip->base + GPIO_SET);
++	else
++		__raw_writel(1 << pin, cchip->base + GPIO_CLEAR);
++}
++
++static int cns3xxx_gpio_to_irq(struct gpio_chip *chip, unsigned pin)
++{
++	struct cns3xxx_gpio_chip *cchip =
++		container_of(chip, struct cns3xxx_gpio_chip, chip);
++
++	return irq_find_mapping(cchip->domain, pin);
++}
++
++
++/*
++ * IRQ support
++ */
++
++/* one interrupt per GPIO controller (GPIOA/GPIOB)
++ * this is called in task context, with IRQs enabled
++ */
++static void cns3xxx_gpio_irq_handler(struct irq_desc *desc)
++{
++	struct cns3xxx_gpio_chip *cchip = irq_desc_get_handler_data(desc);
++	struct irq_chip *chip = irq_desc_get_chip(desc);
++	u16 i;
++	u32 reg;
++
++	chained_irq_enter(chip, desc); /* mask and ack the base interrupt */
++
++	/* see which pin(s) triggered the interrupt */
++	reg = __raw_readl(cchip->base + GPIO_INTERRUPT_RAW_STATUS);
++	for (i = 0; i < 32; i++) {
++		if (reg & (1 << i)) {
++			/* let the generic IRQ layer handle an interrupt */
++			generic_handle_irq(irq_find_mapping(cchip->domain, i));
++		}
++	}
++
++	chained_irq_exit(chip, desc); /* unmask the base interrupt */
++}
++
++static int cns3xxx_gpio_irq_set_type(struct irq_data *d, u32 irqtype)
++{
++	struct irq_chip_generic *gc = irq_data_get_irq_chip_data(d);
++	struct cns3xxx_gpio_chip *cchip = gc->private;
++	u32 gpio = d->hwirq;
++	unsigned long flags;
++	u32 method, edges, type;
++
++	spin_lock_irqsave(&cchip->lock, flags);
++	method = __raw_readl(cchip->base + GPIO_INTERRUPT_TRIGGER_METHOD);
++	edges  = __raw_readl(cchip->base + GPIO_INTERRUPT_TRIGGER_BOTH_EDGES);
++	type   = __raw_readl(cchip->base + GPIO_INTERRUPT_TRIGGER_TYPE);
++	method &= ~(1 << gpio);
++	edges  &= ~(1 << gpio);
++	type   &= ~(1 << gpio);
++
++	switch(irqtype) {
++	case IRQ_TYPE_EDGE_RISING:
++		method |= (GPIO_INTERRUPT_TRIGGER_METHOD_EDGE << gpio);
++		edges  |= (GPIO_INTERRUPT_TRIGGER_EDGE_SINGLE << gpio);
++		type   |= (GPIO_INTERRUPT_TRIGGER_TYPE_RISING << gpio);
++		break;
++	case IRQ_TYPE_EDGE_FALLING:
++		method |= (GPIO_INTERRUPT_TRIGGER_METHOD_EDGE << gpio);
++		edges  |= (GPIO_INTERRUPT_TRIGGER_EDGE_SINGLE << gpio);
++		type   |= (GPIO_INTERRUPT_TRIGGER_TYPE_FALLING << gpio);
++		break;
++	case IRQ_TYPE_EDGE_BOTH:
++		method |= (GPIO_INTERRUPT_TRIGGER_METHOD_EDGE << gpio);
++		edges  |= (GPIO_INTERRUPT_TRIGGER_EDGE_BOTH << gpio);
++		break;
++	case IRQ_TYPE_LEVEL_LOW:
++		method |= (GPIO_INTERRUPT_TRIGGER_METHOD_LEVEL << gpio);
++		type   |= (GPIO_INTERRUPT_TRIGGER_TYPE_LOW << gpio);
++		break;
++	case IRQ_TYPE_LEVEL_HIGH:
++		method |= (GPIO_INTERRUPT_TRIGGER_METHOD_LEVEL << gpio);
++		type   |= (GPIO_INTERRUPT_TRIGGER_TYPE_HIGH << gpio);
++		break;
++	default:
++		printk(KERN_WARNING "No irq type\n");
++		spin_unlock_irqrestore(&cchip->lock, flags);
++		return -EINVAL;
++	}
++
++	__raw_writel(method, cchip->base + GPIO_INTERRUPT_TRIGGER_METHOD);
++	__raw_writel(edges,  cchip->base + GPIO_INTERRUPT_TRIGGER_BOTH_EDGES);
++	__raw_writel(type,   cchip->base + GPIO_INTERRUPT_TRIGGER_TYPE);
++	spin_unlock_irqrestore(&cchip->lock, flags);
++
++	if (type & (IRQ_TYPE_LEVEL_LOW | IRQ_TYPE_LEVEL_HIGH))
++		irq_set_handler_locked(d, handle_level_irq);
++	else if (type & (IRQ_TYPE_EDGE_FALLING | IRQ_TYPE_EDGE_RISING))
++		irq_set_handler_locked(d, handle_edge_irq);
++
++	return 0;
++}
++
++void __init cns3xxx_gpio_init(int gpio_base, int ngpio,
++	u32 base, int irq, int secondary_irq_base)
++{
++	struct cns3xxx_gpio_chip *cchip;
++	struct irq_chip_generic *gc;
++	struct irq_chip_type *ct;
++	char gc_label[16];
++	int irq_base;
++
++	if (cns3xxx_gpio_chip_count == ARRAY_SIZE(cns3xxx_gpio_chips))
++		return;
++
++	snprintf(gc_label, sizeof(gc_label), "cns3xxx_gpio%d",
++		cns3xxx_gpio_chip_count);
++
++	cchip = cns3xxx_gpio_chips + cns3xxx_gpio_chip_count;
++	cchip->chip.label = kstrdup(gc_label, GFP_KERNEL);
++	cchip->chip.direction_input = cns3xxx_gpio_direction_input;
++	cchip->chip.get = cns3xxx_gpio_get;
++	cchip->chip.direction_output = cns3xxx_gpio_direction_output;
++	cchip->chip.set = cns3xxx_gpio_set;
++	cchip->chip.to_irq = cns3xxx_gpio_to_irq;
++	cchip->chip.base = gpio_base;
++	cchip->chip.ngpio = ngpio;
++	cchip->chip.can_sleep = 0;
++	spin_lock_init(&cchip->lock);
++	cchip->base = (void __iomem *)base;
++
++	BUG_ON(gpiochip_add(&cchip->chip) < 0);
++	cns3xxx_gpio_chip_count++;
++
++	/* clear GPIO interrupts */
++	__raw_writel(0xffff, cchip->base + GPIO_INTERRUPT_CLEAR);
++
++	irq_base = irq_alloc_descs(-1, secondary_irq_base, ngpio,
++		numa_node_id());
++	if (irq_base < 0)
++		goto out_irqdesc_free;
++
++	cchip->domain = irq_domain_add_legacy(NULL, ngpio, irq_base, 0,
++		&irq_domain_simple_ops, NULL);
++	if (!cchip->domain)
++		goto out_irqdesc_free;
++
++	/*
++	 * IRQ chip init
++	 */
++	gc = irq_alloc_generic_chip("cns3xxx_gpio_irq", 1, irq_base,
++		cchip->base, handle_edge_irq);
++
++	gc->private = cchip;
++
++	ct = gc->chip_types;
++	ct->type = IRQ_TYPE_EDGE_FALLING;
++	ct->regs.ack = GPIO_INTERRUPT_CLEAR;
++	ct->chip.irq_ack = irq_gc_ack_set_bit;
++	ct->regs.mask = GPIO_INTERRUPT_ENABLE;
++	ct->chip.irq_enable = irq_gc_mask_set_bit;
++	ct->chip.irq_disable = irq_gc_mask_clr_bit;
++	ct->chip.irq_set_type = cns3xxx_gpio_irq_set_type;
++	ct->handler = handle_edge_irq;
++
++	irq_setup_generic_chip(gc, IRQ_MSK(ngpio), IRQ_GC_INIT_MASK_CACHE,
++		IRQ_NOREQUEST, 0);
++	irq_set_chained_handler(irq, cns3xxx_gpio_irq_handler);
++	irq_set_handler_data(irq, cchip);
++
++	return;
++
++out_irqdesc_free:
++	irq_free_descs(irq_base, ngpio);
++}
+diff --git a/arch/arm/mach-cns3xxx/headsmp.S b/arch/arm/mach-cns3xxx/headsmp.S
+new file mode 100644
+index 000000000..30f62ee64
+--- /dev/null
++++ b/arch/arm/mach-cns3xxx/headsmp.S
+@@ -0,0 +1,41 @@
++/*
++ *  linux/arch/arm/mach-cns3xxx/headsmp.S
++ *
++ *  Cloned from linux/arch/arm/plat-versatile/headsmp.S
++ *
++ *  Copyright (c) 2003 ARM Limited
++ *  All Rights Reserved
++ *
++ * This program is free software; you can redistribute it and/or modify
++ * it under the terms of the GNU General Public License version 2 as
++ * published by the Free Software Foundation.
++ */
++#include <linux/linkage.h>
++#include <linux/init.h>
++
++/*
++ * CNS3XXX specific entry point for secondary CPUs.  This provides
++ * a "holding pen" into which all secondary cores are held until we're
++ * ready for them to initialise.
++ */
++ENTRY(cns3xxx_secondary_startup)
++	mrc	p15, 0, r0, c0, c0, 5
++	and	r0, r0, #15
++	adr	r4, 1f
++	ldmia	r4, {r5, r6}
++	sub	r4, r4, r5
++	add	r6, r6, r4
++pen:	ldr	r7, [r6]
++	cmp	r7, r0
++	bne	pen
++
++	/*
++	 * we've been released from the holding pen: secondary_stack
++	 * should now contain the SVC stack for this core
++	 */
++	b	secondary_startup
++ENDPROC(cns3xxx_secondary_startup)
++
++	.align 2
++1:	.long	.
++	.long	cns3xxx_pen_release
+diff --git a/arch/arm/mach-cns3xxx/hotplug.c b/arch/arm/mach-cns3xxx/hotplug.c
+new file mode 100644
+index 000000000..977a1e38b
+--- /dev/null
++++ b/arch/arm/mach-cns3xxx/hotplug.c
+@@ -0,0 +1,135 @@
++/* linux arch/arm/mach-cns3xxx/hotplug.c
++ *
++ *  Cloned from linux/arch/arm/mach-realview/hotplug.c
++ *
++ *  Copyright (C) 2002 ARM Ltd.
++ *  All Rights Reserved
++ *
++ * This program is free software; you can redistribute it and/or modify
++ * it under the terms of the GNU General Public License version 2 as
++ * published by the Free Software Foundation.
++*/
++
++#include <linux/kernel.h>
++#include <linux/errno.h>
++#include <linux/smp.h>
++
++#include <asm/cacheflush.h>
++
++#include <asm/cp15.h>
++extern volatile int cns3xxx_pen_release;
++
++int platform_cpu_kill(unsigned int cpu);
++void platform_cpu_die(unsigned int cpu);
++int platform_cpu_disable(unsigned int cpu);
++
++static inline void cpu_enter_lowpower(void)
++{
++	unsigned int v;
++
++	flush_cache_all();
++	asm volatile(
++	"	mcr	p15, 0, %1, c7, c5, 0\n"
++	"	mcr	p15, 0, %1, c7, c10, 4\n"
++	/*
++	 * Turn off coherency
++	 */
++	"	mrc	p15, 0, %0, c1, c0, 1\n"
++	"	bic	%0, %0, %3\n"
++	"	mcr	p15, 0, %0, c1, c0, 1\n"
++	"	mrc	p15, 0, %0, c1, c0, 0\n"
++	"	bic	%0, %0, %2\n"
++	"	mcr	p15, 0, %0, c1, c0, 0\n"
++	  : "=&r" (v)
++	  : "r" (0), "Ir" (CR_C), "Ir" (0x40)
++	  : "cc");
++}
++
++static inline void cpu_leave_lowpower(void)
++{
++	unsigned int v;
++
++	asm volatile(
++	"mrc	p15, 0, %0, c1, c0, 0\n"
++	"	orr	%0, %0, %1\n"
++	"	mcr	p15, 0, %0, c1, c0, 0\n"
++	"	mrc	p15, 0, %0, c1, c0, 1\n"
++	"	orr	%0, %0, %2\n"
++	"	mcr	p15, 0, %0, c1, c0, 1\n"
++	  : "=&r" (v)
++	  : "Ir" (CR_C), "Ir" (0x40)
++	  : "cc");
++}
++
++static inline void platform_do_lowpower(unsigned int cpu, int *spurious)
++{
++	/*
++	 * there is no power-control hardware on this platform, so all
++	 * we can do is put the core into WFI; this is safe as the calling
++	 * code will have already disabled interrupts
++	 */
++	for (;;) {
++		/*
++		 * here's the WFI
++		 */
++		asm(".word	0xe320f003\n"
++		    :
++		    :
++		    : "memory", "cc");
++
++		if (cns3xxx_pen_release == cpu) {
++			/*
++			 * OK, proper wakeup, we're done
++			 */
++			break;
++		}
++
++		/*
++		 * Getting here, means that we have come out of WFI without
++		 * having been woken up - this shouldn't happen
++		 *
++		 * Just note it happening - when we're woken, we can report
++		 * its occurrence.
++		 */
++		(*spurious)++;
++	}
++}
++
++int platform_cpu_kill(unsigned int cpu)
++{
++	return 1;
++}
++
++/*
++ * platform-specific code to shutdown a CPU
++ *
++ * Called with IRQs disabled
++ */
++void platform_cpu_die(unsigned int cpu)
++{
++	int spurious = 0;
++
++	/*
++	 * we're ready for shutdown now, so do it
++	 */
++	cpu_enter_lowpower();
++	platform_do_lowpower(cpu, &spurious);
++
++	/*
++	 * bring this CPU back into the world of cache
++	 * coherency, and then restore interrupts
++	 */
++	cpu_leave_lowpower();
++
++	if (spurious)
++		pr_warn("CPU%u: %u spurious wakeup calls\n", cpu, spurious);
++}
++
++int platform_cpu_disable(unsigned int cpu)
++{
++	/*
++	 * we don't allow CPU 0 to be shutdown (it is still too special
++	 * e.g. clock tick interrupts)
++	 */
++	return cpu == 0 ? -EPERM : 0;
++}
+diff --git a/arch/arm/mach-cns3xxx/include/mach/irqs.h b/arch/arm/mach-cns3xxx/include/mach/irqs.h
+new file mode 100644
+index 000000000..c9749dd4e
+--- /dev/null
++++ b/arch/arm/mach-cns3xxx/include/mach/irqs.h
+@@ -0,0 +1,30 @@
++/*
++ * Copyright 2000 Deep Blue Solutions Ltd.
++ * Copyright 2003 ARM Limited
++ * Copyright 2008 Cavium Networks
++ * Copyright 2011 Cavium
++ *
++ * This file is free software; you can redistribute it and/or modify
++ * it under the terms of the GNU General Public License, Version 2, as
++ * published by the Free Software Foundation.
++ */
++
++#ifndef __MACH_IRQS_H
++#define __MACH_IRQS_H
++
++#if 0
++// Ideally this should be defined here and not
++// in include/linux/platform_data/cns3xxx.h
++#define IRQ_LOCALTIMER		29
++#define IRQ_LOCALWDOG		30
++#define IRQ_TC11MP_GIC_START	32
++#define IRQ_CLCD		44
++#endif
++
++#include <linux/platform_data/cns3xxx.h>
++
++#ifndef NR_IRQS
++#error "NR_IRQS not defined by the board-specific files"
++#endif
++
++#endif
+diff --git a/arch/arm/mach-cns3xxx/include/mach/pm.h b/arch/arm/mach-cns3xxx/include/mach/pm.h
+new file mode 100644
+index 000000000..aa44ba6b0
+--- /dev/null
++++ b/arch/arm/mach-cns3xxx/include/mach/pm.h
+@@ -0,0 +1,26 @@
++/*
++ * Copyright 2000 Deep Blue Solutions Ltd
++ * Copyright 2004 ARM Limited
++ * Copyright 2008 Cavium Networks
++ *
++ * This file is free software; you can redistribute it and/or modify
++ * it under the terms of the GNU General Public License, Version 2, as
++ * published by the Free Software Foundation.
++ */
++
++#ifndef __CNS3XXX_PM_H
++#define __CNS3XXX_PM_H
++
++#include <linux/atomic.h>
++
++void cns3xxx_pwr_clk_en(unsigned int block);
++void cns3xxx_pwr_clk_dis(unsigned int block);
++void cns3xxx_pwr_power_up(unsigned int block);
++void cns3xxx_pwr_power_down(unsigned int block);
++void cns3xxx_pwr_soft_rst(unsigned int block);
++void cns3xxx_pwr_mode(unsigned int pwr_mode);
++void cns3xxx_wfi(void);
++
++extern atomic_t usb_pwr_ref;
++
++#endif /* __CNS3XXX_PM_H */
+diff --git a/arch/arm/mach-cns3xxx/include/mach/uncompress.h b/arch/arm/mach-cns3xxx/include/mach/uncompress.h
+new file mode 100644
+index 000000000..647115284
+--- /dev/null
++++ b/arch/arm/mach-cns3xxx/include/mach/uncompress.h
+@@ -0,0 +1,63 @@
++/*
++ * Copyright 2003 ARM Limited
++ * Copyright 2008 Cavium Networks
++ *
++ * This file is free software; you can redistribute it and/or modify
++ * it under the terms of the GNU General Public License, Version 2, as
++ * published by the Free Software Foundation.
++ */
++#include <asm/mach-types.h>
++#include <linux/serial_reg.h>
++#include <linux/platform_data/cns3xxx.h>
++/*
++ * Return the UART base address
++ */
++static inline unsigned char * get_uart_base(void)
++{
++
++    /*
++     * We assume that if we're here then this is a 
++     * CNS3XXX based platform. No need to check the
++     * machine type.
++     */
++    return (unsigned char *)CNS3XXX_UART0_BASE;
++
++}
++
++/*
++ * This does not append a newline
++ */
++static inline void putc(int c)
++{
++	volatile unsigned char *base = get_uart_base();
++	int i;
++
++	for (i = 0; i < 0x1000; i++) {
++		if (base[UART_LSR << 2] & UART_LSR_THRE)
++			break;
++		barrier();
++	}
++
++	base[UART_TX << 2] = c;
++}
++
++static inline void flush(void)
++{
++	volatile unsigned char *base = get_uart_base();
++	unsigned char mask;
++	int i;
++
++	mask = UART_LSR_TEMT | UART_LSR_THRE;
++
++	for (i = 0; i < 0x1000; i++) {
++		if ((base[UART_LSR << 2] & mask) == mask)
++			break;
++		barrier();
++	}
++}
++
++/*
++ * nothing to do
++ */
++#define arch_decomp_setup()
++#define arch_decomp_wdog()
+diff --git a/arch/arm/mach-cns3xxx/pcie.c b/arch/arm/mach-cns3xxx/pcie.c
+new file mode 100644
+index 000000000..e92fbd679
+--- /dev/null
++++ b/arch/arm/mach-cns3xxx/pcie.c
+@@ -0,0 +1,290 @@
++// SPDX-License-Identifier: GPL-2.0-only
++/*
++ * PCI-E support for CNS3xxx
++ *
++ * Copyright 2008 Cavium Networks
++ *		  Richard Liu <richard.liu@caviumnetworks.com>
++ * Copyright 2010 MontaVista Software, LLC.
++ *		  Anton Vorontsov <avorontsov@mvista.com>
++ */
++
++#include <linux/init.h>
++#include <linux/kernel.h>
++#include <linux/bug.h>
++#include <linux/pci.h>
++#include <linux/io.h>
++#include <linux/ioport.h>
++#include <linux/interrupt.h>
++#include <linux/ptrace.h>
++#include <asm/mach/map.h>
++#include "cns3xxx.h"
++#include "core.h"
++
++struct cns3xxx_pcie {
++	void __iomem *host_regs; /* PCI config registers for host bridge */
++	void __iomem *cfg0_regs; /* PCI Type 0 config registers */
++	void __iomem *cfg1_regs; /* PCI Type 1 config registers */
++	unsigned int irqs[2];
++	struct resource res_io;
++	struct resource res_mem;
++	int port;
++	bool linked;
++};
++
++static struct cns3xxx_pcie *sysdata_to_cnspci(void *sysdata)
++{
++	struct pci_sys_data *root = sysdata;
++
++	return root->private_data;
++}
++
++static struct cns3xxx_pcie *pdev_to_cnspci(const struct pci_dev *dev)
++{
++	return sysdata_to_cnspci(dev->sysdata);
++}
++
++static struct cns3xxx_pcie *pbus_to_cnspci(struct pci_bus *bus)
++{
++	return sysdata_to_cnspci(bus->sysdata);
++}
++
++static void __iomem *cns3xxx_pci_map_bus(struct pci_bus *bus,
++					 unsigned int devfn, int where)
++{
++	struct cns3xxx_pcie *cnspci = pbus_to_cnspci(bus);
++	int busno = bus->number;
++	int slot = PCI_SLOT(devfn);
++	void __iomem *base;
++
++	/* If there is no link, just show the CNS PCI bridge. */
++	if (!cnspci->linked && busno > 0)
++		return NULL;
++
++	/*
++	 * The CNS PCI bridge doesn't fit into the PCI hierarchy, though
++	 * we still want to access it.
++	 * We place the host bridge on bus 0, and the directly connected
++	 * device on bus 1, slot 0.
++	 */
++	if (busno == 0) { /* internal PCIe bus, host bridge device */
++		if (devfn == 0) /* device# and function# are ignored by hw */
++			base = cnspci->host_regs;
++		else
++			return NULL; /* no such device */
++
++	} else if (busno == 1) { /* directly connected PCIe device */
++		if (slot == 0) /* device# is ignored by hw */
++			base = cnspci->cfg0_regs;
++		else
++			return NULL; /* no such device */
++	} else /* remote PCI bus */
++		base = cnspci->cfg1_regs + ((busno & 0xf) << 20);
++
++	return base + where + (devfn << 12);
++}
++
++static int cns3xxx_pci_read_config(struct pci_bus *bus, unsigned int devfn,
++				   int where, int size, u32 *val)
++{
++	int ret;
++	u32 mask = (0x1ull << (size * 8)) - 1;
++	int shift = (where % 4) * 8;
++
++	ret = pci_generic_config_read(bus, devfn, where, size, val);
++
++	if (ret == PCIBIOS_SUCCESSFUL && !bus->number && !devfn &&
++	    (where & 0xffc) == PCI_CLASS_REVISION)
++		/*
++		 * RC's class is 0xb, but Linux PCI driver needs 0x604
++		 * for a PCIe bridge. So we must fixup the class code
++		 * to 0x604 here.
++		 */
++		*val = ((((*val << shift) & 0xff) | (0x604 << 16)) >> shift) & mask;
++
++	return ret;
++}
++
++static int cns3xxx_pci_setup(int nr, struct pci_sys_data *sys)
++{
++	struct cns3xxx_pcie *cnspci = sysdata_to_cnspci(sys);
++	struct resource *res_io = &cnspci->res_io;
++	struct resource *res_mem = &cnspci->res_mem;
++
++	BUG_ON(request_resource(&iomem_resource, res_io) ||
++	       request_resource(&iomem_resource, res_mem));
++
++	pci_add_resource_offset(&sys->resources, res_io, sys->io_offset);
++	pci_add_resource_offset(&sys->resources, res_mem, sys->mem_offset);
++
++	return 1;
++}
++
++static struct pci_ops cns3xxx_pcie_ops = {
++	.map_bus = cns3xxx_pci_map_bus,
++	.read = cns3xxx_pci_read_config,
++	.write = pci_generic_config_write,
++};
++
++static int cns3xxx_pcie_map_irq(const struct pci_dev *dev, u8 slot, u8 pin)
++{
++	struct cns3xxx_pcie *cnspci = pdev_to_cnspci(dev);
++	int irq = cnspci->irqs[!!dev->bus->number];
++
++	pr_info("PCIe map irq: %04d:%02x:%02x.%02x slot %d, pin %d, irq: %d\n",
++		pci_domain_nr(dev->bus), dev->bus->number, PCI_SLOT(dev->devfn),
++		PCI_FUNC(dev->devfn), slot, pin, irq);
++
++	return irq;
++}
++
++static struct cns3xxx_pcie cns3xxx_pcie[] = {
++	[0] = {
++		.host_regs = (void __iomem *)CNS3XXX_PCIE0_HOST_BASE_VIRT,
++		.cfg0_regs = (void __iomem *)CNS3XXX_PCIE0_CFG0_BASE_VIRT,
++		.cfg1_regs = (void __iomem *)CNS3XXX_PCIE0_CFG1_BASE_VIRT,
++		.res_io = {
++			.name = "PCIe0 I/O space",
++			.start = CNS3XXX_PCIE0_IO_BASE,
++			.end = CNS3XXX_PCIE0_CFG0_BASE - 1, /* 16 MiB */
++			.flags = IORESOURCE_IO,
++		},
++		.res_mem = {
++			.name = "PCIe0 non-prefetchable",
++			.start = CNS3XXX_PCIE0_MEM_BASE,
++			.end = CNS3XXX_PCIE0_HOST_BASE - 1, /* 176 MiB */
++			.flags = IORESOURCE_MEM,
++		},
++		.irqs = { IRQ_CNS3XXX_PCIE0_RC, IRQ_CNS3XXX_PCIE0_DEVICE, },
++		.port = 0,
++	},
++	[1] = {
++		.host_regs = (void __iomem *)CNS3XXX_PCIE1_HOST_BASE_VIRT,
++		.cfg0_regs = (void __iomem *)CNS3XXX_PCIE1_CFG0_BASE_VIRT,
++		.cfg1_regs = (void __iomem *)CNS3XXX_PCIE1_CFG1_BASE_VIRT,
++		.res_io = {
++			.name = "PCIe1 I/O space",
++			.start = CNS3XXX_PCIE1_IO_BASE,
++			.end = CNS3XXX_PCIE1_CFG0_BASE - 1, /* 16 MiB */
++			.flags = IORESOURCE_IO,
++		},
++		.res_mem = {
++			.name = "PCIe1 non-prefetchable",
++			.start = CNS3XXX_PCIE1_MEM_BASE,
++			.end = CNS3XXX_PCIE1_HOST_BASE - 1, /* 176 MiB */
++			.flags = IORESOURCE_MEM,
++		},
++		.irqs = { IRQ_CNS3XXX_PCIE1_RC, IRQ_CNS3XXX_PCIE1_DEVICE, },
++		.port = 1,
++	},
++};
++
++static void __init cns3xxx_pcie_check_link(struct cns3xxx_pcie *cnspci)
++{
++	int port = cnspci->port;
++	u32 reg;
++	unsigned long time;
++
++	reg = __raw_readl(MISC_PCIE_CTRL(port));
++	/*
++	 * Enable Application Request to 1, it will exit L1 automatically,
++	 * but when chip back, it will use another clock, still can use 0x1.
++	 */
++	reg |= 0x3;
++	__raw_writel(reg, MISC_PCIE_CTRL(port));
++
++	pr_info("PCIe: Port[%d] Enable PCIe LTSSM\n", port);
++	pr_info("PCIe: Port[%d] Check data link layer...", port);
++
++	time = jiffies;
++	while (1) {
++		reg = __raw_readl(MISC_PCIE_PM_DEBUG(port));
++		if (reg & 0x1) {
++			pr_info("Link up.\n");
++			cnspci->linked = 1;
++			break;
++		} else if (time_after(jiffies, time + 50)) {
++			pr_info("Device not found.\n");
++			break;
++		}
++	}
++}
++
++static void cns3xxx_write_config(struct cns3xxx_pcie *cnspci,
++					 int where, int size, u32 val)
++{
++	void __iomem *base = cnspci->host_regs + (where & 0xffc);
++	u32 v;
++	u32 mask = (0x1ull << (size * 8)) - 1;
++	int shift = (where % 4) * 8;
++
++	v = readl_relaxed(base);
++
++	v &= ~(mask << shift);
++	v |= (val & mask) << shift;
++
++	writel_relaxed(v, base);
++	readl_relaxed(base);
++}
++
++static void __init cns3xxx_pcie_hw_init(struct cns3xxx_pcie *cnspci)
++{
++	u16 mem_base  = cnspci->res_mem.start >> 16;
++	u16 mem_limit = cnspci->res_mem.end   >> 16;
++	u16 io_base   = cnspci->res_io.start  >> 16;
++	u16 io_limit  = cnspci->res_io.end    >> 16;
++
++	cns3xxx_write_config(cnspci, PCI_PRIMARY_BUS, 1, 0);
++	cns3xxx_write_config(cnspci, PCI_SECONDARY_BUS, 1, 1);
++	cns3xxx_write_config(cnspci, PCI_SUBORDINATE_BUS, 1, 1);
++	cns3xxx_write_config(cnspci, PCI_MEMORY_BASE, 2, mem_base);
++	cns3xxx_write_config(cnspci, PCI_MEMORY_LIMIT, 2, mem_limit);
++	cns3xxx_write_config(cnspci, PCI_IO_BASE_UPPER16, 2, io_base);
++	cns3xxx_write_config(cnspci, PCI_IO_LIMIT_UPPER16, 2, io_limit);
++
++	if (!cnspci->linked)
++		return;
++
++	/* Set Device Max_Read_Request_Size to 128 byte */
++	pcie_bus_config = PCIE_BUS_PEER2PEER;
++
++	/* Disable PCIe0 Interrupt Mask INTA to INTD */
++	__raw_writel(~0x3FFF, MISC_PCIE_INT_MASK(cnspci->port));
++}
++
++static int cns3xxx_pcie_abort_handler(unsigned long addr, unsigned int fsr,
++				      struct pt_regs *regs)
++{
++	if (fsr & (1 << 10))
++		regs->ARM_pc += 4;
++	return 0;
++}
++
++void __init cns3xxx_pcie_init_late(void)
++{
++	int i;
++	void *private_data;
++	struct hw_pci hw_pci = {
++	       .nr_controllers = 1,
++	       .ops = &cns3xxx_pcie_ops,
++	       .setup = cns3xxx_pci_setup,
++	       .map_irq = cns3xxx_pcie_map_irq,
++	       .private_data = &private_data,
++	};
++
++	pcibios_min_io = 0;
++	pcibios_min_mem = 0;
++
++	hook_fault_code(16 + 6, cns3xxx_pcie_abort_handler, SIGBUS, 0,
++			"imprecise external abort");
++
++	for (i = 0; i < ARRAY_SIZE(cns3xxx_pcie); i++) {
++		cns3xxx_pwr_clk_en(0x1 << PM_CLK_GATE_REG_OFFSET_PCIE(i));
++		cns3xxx_pwr_soft_rst(0x1 << PM_SOFT_RST_REG_OFFST_PCIE(i));
++		cns3xxx_pcie_check_link(&cns3xxx_pcie[i]);
++		cns3xxx_pcie_hw_init(&cns3xxx_pcie[i]);
++		private_data = &cns3xxx_pcie[i];
++		pci_common_init(&hw_pci);
++	}
++
++	pci_assign_unassigned_resources();
++}
+diff --git a/arch/arm/mach-cns3xxx/platsmp.c b/arch/arm/mach-cns3xxx/platsmp.c
+new file mode 100644
+index 000000000..37999b999
+--- /dev/null
++++ b/arch/arm/mach-cns3xxx/platsmp.c
+@@ -0,0 +1,345 @@
++/*
++ *  linux/arch/arm/mach-cns3xxx/platsmp.c
++ *
++ *  Copyright (C) 2002 ARM Ltd.
++ *  Copyright 2012 Gateworks Corporation
++ *		   Chris Lang <clang@gateworks.com>
++ *         Tim Harvey <tharvey@gateworks.com>
++ *
++ *  All Rights Reserved
++ *
++ * This program is free software; you can redistribute it and/or modify
++ * it under the terms of the GNU General Public License version 2 as
++ * published by the Free Software Foundation.
++ */
++#include <linux/init.h>
++#include <linux/errno.h>
++#include <linux/delay.h>
++#include <linux/device.h>
++#include <linux/jiffies.h>
++#include <linux/smp.h>
++#include <linux/io.h>
++
++#include <asm/cacheflush.h>
++#include <asm/smp_scu.h>
++#include <asm/unified.h>
++#include <asm/fiq.h>
++#include <linux/platform_data/cns3xxx.h>
++
++/* 
++ * I fully acknowledge the irony in the comment below. 
++ * I admit that I don't really know what I'm doing here. I'm just
++ * getting things to "work". This is one reason why this code
++ * will not / should not / must not be included in mainline 
++ * linux.
++ *
++ * XXX cns3xxx_pen_release is cargo culted code - DO NOT COPY XXX 
++ */
++volatile int cns3xxx_pen_release = -1;
++
++static struct fiq_handler fh = {
++	.name = "cns3xxx-fiq"
++};
++
++struct fiq_req {
++	union {
++		struct {
++			const void *addr;
++			size_t size;
++		} map;
++		struct {
++			const void *addr;
++			size_t size;
++		} unmap;
++		struct {
++			const void *start;
++			const void *end;
++		} flush;
++	};
++	volatile uint flags;
++	void __iomem *reg;
++} ____cacheline_aligned;
++
++extern unsigned int fiq_number[2];
++
++DEFINE_PER_CPU(struct fiq_req, fiq_data);
++
++#define FIQ_ENABLED         0x80000000
++#define FIQ_GENERATE        0x00010000
++#define CNS3XXX_MAP_AREA    0x01000000
++#define CNS3XXX_UNMAP_AREA  0x02000000
++#define CNS3XXX_FLUSH_RANGE 0x03000000
++
++extern void cns3xxx_secondary_startup(void);
++extern unsigned char cns3xxx_fiq_start, cns3xxx_fiq_end;
++
++#define SCU_CPU_STATUS 0x08
++static void __iomem *scu_base;
++
++static inline void cns3xxx_set_fiq_regs(unsigned int cpu)
++{
++	struct pt_regs FIQ_regs;
++	struct fiq_req *fiq_req = &per_cpu(fiq_data, !cpu);
++
++	FIQ_regs.ARM_r8 = 0;
++	FIQ_regs.ARM_ip = (unsigned int)fiq_req;
++	FIQ_regs.ARM_sp = (int) MISC_FIQ_CPU(!cpu);
++	fiq_req->reg = MISC_FIQ_CPU(!cpu);
++
++	set_fiq_regs(&FIQ_regs);
++}
++
++static void __init cns3xxx_init_fiq(void)
++{
++	void *fiqhandler_start;
++	unsigned int fiqhandler_length;
++	int ret;
++
++	fiqhandler_start = &cns3xxx_fiq_start;
++	fiqhandler_length = &cns3xxx_fiq_end - &cns3xxx_fiq_start;
++
++	ret = claim_fiq(&fh);
++	if (ret)
++		return;
++
++	set_fiq_handler(fiqhandler_start, fiqhandler_length);
++}
++
++
++/*
++ * Write cns3xx_pen_release in a way that is guaranteed to be visible to all
++ * observers, irrespective of whether they're taking part in coherency
++ * or not.  This is necessary for the hotplug code to work reliably.
++ */
++static void cns3xxx_write_pen_release(int val)
++{
++	cns3xxx_pen_release = val;
++	smp_wmb();
++	sync_cache_w(&cns3xxx_pen_release);
++//	__cpuc_flush_dcache_area((void *)&cns3xxx_pen_release, sizeof(cns3xxx_pen_release));
++//	outer_clean_range(__pa(&cns3xxx_pen_release), __pa(&cns3xxx_pen_release + 1));
++}
++
++static DEFINE_SPINLOCK(boot_lock);
++
++static void cns3xxx_secondary_init(unsigned int cpu)
++{
++	/*
++	 * Setup Secondary Core FIQ regs
++	 */
++	cns3xxx_set_fiq_regs(1);
++
++	/*
++	 * let the primary processor know we're out of the
++	 * pen, then head off into the C entry point
++	 */
++	cns3xxx_write_pen_release(-1);
++
++	/*
++	 * Synchronise with the boot thread.
++	 */
++	spin_lock(&boot_lock);
++	spin_unlock(&boot_lock);
++}
++
++static int cns3xxx_boot_secondary(unsigned int cpu, struct task_struct *idle)
++{
++	unsigned long timeout;
++	/*
++	 * Set synchronisation state between this boot processor
++	 * and the secondary one
++	 */
++
++	spin_lock(&boot_lock);
++
++	/*
++	 * The secondary processor is waiting to be released from
++	 * the holding pen - release it, then wait for it to flag
++	 * that it has been released by resetting cns3xxx_pen_release.
++	 *
++	 * Note that "cns3xxx_pen_release" is the hardware CPU ID, whereas
++	 * "cpu" is Linux's internal ID.
++	 */
++
++
++	/*
++	 * Send the secondary CPU a soft interrupt, thereby causing
++	 * the boot monitor to read the system wide flags register,
++	 * and branch to the address found there.
++	 */
++	arch_send_wakeup_ipi_mask(cpumask_of(cpu));;
++
++	cns3xxx_write_pen_release(cpu);
++	smp_rmb();
++	timeout = jiffies + (1 * HZ); 
++	while (time_before(jiffies, timeout)) {
++		smp_rmb();
++		if (cns3xxx_pen_release == -1)
++			break;
++
++		udelay(10);
++	}
++
++	/*
++	 * now the secondary core is starting up let it run its
++	 * calibrations, then wait for it to finish
++	 */
++	spin_unlock(&boot_lock);
++
++	return cns3xxx_pen_release != -1 ? -ENOSYS : 0;
++}
++
++/*
++ * Initialise the CPU possible map early - this describes the CPUs
++ * which may be present or become present in the system.
++ */
++static void __init cns3xxx_smp_init_cpus(void)
++{
++	unsigned int i, ncores;
++	unsigned int status;
++
++	scu_base = (void __iomem *) CNS3XXX_TC11MP_SCU_BASE_VIRT;
++
++	/* for CNS3xxx SCU_CPU_STATUS must be examined instead of SCU_CONFIGURATION
++	 * used in scu_get_core_count
++	 */
++	status = __raw_readl(scu_base + SCU_CPU_STATUS);
++	for (i = 0; i < NR_CPUS+1; i++) {
++		if (((status >> (i*2)) & 0x3) == 0)
++			set_cpu_possible(i, true);
++		else
++			break;
++	}
++	ncores = i;
++}
++
++static void __init cns3xxx_smp_prepare_cpus(unsigned int max_cpus)
++{
++	/*
++	 * enable SCU
++	 */
++	scu_enable(scu_base);
++
++	/*
++	 * Write the address of secondary startup into the
++	 * system-wide flags register. The boot monitor waits
++	 * until it receives a soft interrupt, and then the
++	 * secondary CPU branches to this address.
++	 */
++	__raw_writel(virt_to_phys(cns3xxx_secondary_startup),
++			(void __iomem *)(CNS3XXX_MISC_BASE_VIRT + 0x0600));
++
++	/*
++	 * Setup FIQ's for main cpu
++	 */
++	cns3xxx_init_fiq();
++	cns3xxx_set_fiq_regs(0);
++}
++
++extern void v6_dma_map_area(const void *, size_t, int);
++extern void v6_dma_unmap_area(const void *, size_t, int);
++extern void v6_dma_flush_range(const void *, const void *);
++extern void v6_flush_kern_dcache_area(void *, size_t);
++
++void fiq_dma_map_area(const void *, size_t, int);
++void fiq_dma_unmap_area(const void *, size_t, int);
++void fiq_dma_flush_range(const void *, const void *);
++void fiq_flush_kern_dcache_area(void *, size_t);
++
++void fiq_dma_map_area(const void *addr, size_t size, int dir)
++{
++	unsigned long flags;
++	struct fiq_req *req;
++
++	raw_local_irq_save(flags);
++	/* currently, not possible to take cpu0 down, so only check cpu1 */
++	if (!cpu_online(1)) {
++		raw_local_irq_restore(flags);
++		v6_dma_map_area(addr, size, dir);
++		return;
++	}
++
++	req = this_cpu_ptr(&fiq_data);
++	req->map.addr = addr;
++	req->map.size = size;
++	req->flags = dir | CNS3XXX_MAP_AREA;
++	smp_mb();
++
++	writel_relaxed(FIQ_GENERATE, req->reg);
++
++	v6_dma_map_area(addr, size, dir);
++	while (req->flags)
++		barrier();
++
++	raw_local_irq_restore(flags);
++}
++
++void fiq_dma_unmap_area(const void *addr, size_t size, int dir)
++{
++	unsigned long flags;
++	struct fiq_req *req;
++
++	raw_local_irq_save(flags);
++	/* currently, not possible to take cpu0 down, so only check cpu1 */
++	if (!cpu_online(1)) {
++		raw_local_irq_restore(flags);
++		v6_dma_unmap_area(addr, size, dir);
++		return;
++	}
++
++	req = this_cpu_ptr(&fiq_data);
++	req->unmap.addr = addr;
++	req->unmap.size = size;
++	req->flags = dir | CNS3XXX_UNMAP_AREA;
++	smp_mb();
++
++	writel_relaxed(FIQ_GENERATE, req->reg);
++
++	v6_dma_unmap_area(addr, size, dir);
++	while (req->flags)
++		barrier();
++
++	raw_local_irq_restore(flags);
++}
++
++void fiq_dma_flush_range(const void *start, const void *end)
++{
++	unsigned long flags;
++	struct fiq_req *req;
++
++	raw_local_irq_save(flags);
++	/* currently, not possible to take cpu0 down, so only check cpu1 */
++	if (!cpu_online(1)) {
++		raw_local_irq_restore(flags);
++		v6_dma_flush_range(start, end);
++		return;
++	}
++
++	req = this_cpu_ptr(&fiq_data);
++
++	req->flush.start = start;
++	req->flush.end = end;
++	req->flags = CNS3XXX_FLUSH_RANGE;
++	smp_mb();
++
++	writel_relaxed(FIQ_GENERATE, req->reg);
++
++	v6_dma_flush_range(start, end);
++
++	while (req->flags)
++		barrier();
++
++	raw_local_irq_restore(flags);
++}
++
++void fiq_flush_kern_dcache_area(void *addr, size_t size)
++{
++	fiq_dma_flush_range(addr, addr + size);
++}
++
++struct smp_operations cns3xxx_smp_ops __initdata = {
++	.smp_init_cpus      = cns3xxx_smp_init_cpus,
++	.smp_prepare_cpus   = cns3xxx_smp_prepare_cpus,
++	.smp_secondary_init = cns3xxx_secondary_init,
++	.smp_boot_secondary = cns3xxx_boot_secondary,
++};
+diff --git a/arch/arm/mach-cns3xxx/pm.c b/arch/arm/mach-cns3xxx/pm.c
+new file mode 100644
+index 000000000..38608b96e
+--- /dev/null
++++ b/arch/arm/mach-cns3xxx/pm.c
+@@ -0,0 +1,613 @@
++// SPDX-License-Identifier: GPL-2.0-only
++/*
++ * Copyright 2008 Cavium Networks
++ */
++
++#include <linux/init.h>
++#include <linux/module.h>
++#include <linux/io.h>
++#include <linux/delay.h>
++#include <linux/atomic.h>
++#include <linux/platform_data/cns3xxx.h>
++#include <mach/pm.h>
++#include "core.h"
++#include <linux/seq_file.h>
++#include <linux/proc_fs.h>
++#include <linux/cpufreq.h>
++
++extern int cns3xxx_set_periodic(struct clock_event_device *clk);
++
++static struct proc_dir_entry *cns3xxx_pm_proc_entry;
++static struct proc_dir_entry *cns3xxx_pm_clk_proc_entry;
++static struct proc_dir_entry *cns3xxx_pm_pll_pd_proc_entry;
++static struct proc_dir_entry *cns3xxx_pm_clk_ctrl_entry;
++static struct proc_dir_entry *cns3xxx_pm_cpu_freq_entry;
++
++void cns3xxx_pwr_clk_en(unsigned int block)
++{
++	u32 reg = __raw_readl(PM_CLK_GATE_REG);
++
++	reg |= (block & PM_CLK_GATE_REG_MASK);
++	__raw_writel(reg, PM_CLK_GATE_REG);
++}
++EXPORT_SYMBOL(cns3xxx_pwr_clk_en);
++
++void cns3xxx_pwr_clk_dis(unsigned int block)
++{
++	u32 reg = __raw_readl(PM_CLK_GATE_REG);
++
++	reg &= ~(block & PM_CLK_GATE_REG_MASK);
++	__raw_writel(reg, PM_CLK_GATE_REG);
++}
++EXPORT_SYMBOL(cns3xxx_pwr_clk_dis);
++
++/*
++ * void cns3xxx_pwr_lp_hs - enable lower power handshake
++ * @dev: bitmap for device
++ */
++static void cns3xxx_lp_hs(unsigned int dev)
++{
++    u32 data;
++    void *addr;
++
++    addr = PM_HS_CFG_REG; 
++    data = readl(addr);
++    data |= (PM_HS_CFG_REG_MASK_SUPPORT & dev);
++    writel(data, addr);
++} 
++
++void cns3xxx_pwr_power_up(unsigned int block)
++{
++	u32 reg = __raw_readl(PM_PLL_HM_PD_CTRL_REG);
++
++	reg &= ~(block & CNS3XXX_PWR_PLL_ALL);
++	__raw_writel(reg, PM_PLL_HM_PD_CTRL_REG);
++
++	/* Wait for 300us for the PLL output clock locked. */
++	udelay(300);
++};
++EXPORT_SYMBOL(cns3xxx_pwr_power_up);
++
++void cns3xxx_pwr_power_down(unsigned int block)
++{
++	u32 reg = __raw_readl(PM_PLL_HM_PD_CTRL_REG);
++
++	/* write '1' to power down */
++	reg |= (block & CNS3XXX_PWR_PLL_ALL);
++	__raw_writel(reg, PM_PLL_HM_PD_CTRL_REG);
++};
++EXPORT_SYMBOL(cns3xxx_pwr_power_down);
++
++static void cns3xxx_pwr_soft_rst_force(unsigned int block)
++{
++	u32 reg = __raw_readl(PM_SOFT_RST_REG);
++
++	/*
++	 * bit 0, 28, 29 => program low to reset,
++	 * the other else program low and then high
++	 */
++	if (block & 0x30000001) {
++		reg &= ~(block & PM_SOFT_RST_REG_MASK);
++	} else {
++		reg &= ~(block & PM_SOFT_RST_REG_MASK);
++		__raw_writel(reg, PM_SOFT_RST_REG);
++		reg |= (block & PM_SOFT_RST_REG_MASK);
++	}
++
++	__raw_writel(reg, PM_SOFT_RST_REG);
++}
++
++void cns3xxx_pwr_soft_rst(unsigned int block)
++{
++	static unsigned int soft_reset;
++
++	if (soft_reset & block) {
++		/* SPI/I2C/GPIO use the same block, reset once. */
++		return;
++	} else {
++		soft_reset |= block;
++	}
++	cns3xxx_pwr_soft_rst_force(block);
++}
++EXPORT_SYMBOL(cns3xxx_pwr_soft_rst);
++
++void cns3xxx_restart(enum reboot_mode mode, const char *cmd)
++{
++	/*
++	 * To reset, we hit the on-board reset register
++	 * in the system FPGA.
++	 */
++	cns3xxx_pwr_soft_rst(CNS3XXX_PWR_SOFTWARE_RST(GLOBAL));
++}
++
++/*
++ * cns3xxx_cpu_clock - return CPU/L2 clock
++ *  aclk: cpu clock/2
++ *  hclk: cpu clock/4
++ *  pclk: cpu clock/8
++ */
++int cns3xxx_cpu_clock(void)
++{
++	u32 reg = __raw_readl(PM_CLK_CTRL_REG);
++	int cpu;
++	int cpu_sel;
++	int div_sel;
++
++	cpu_sel = (reg >> PM_CLK_CTRL_REG_OFFSET_PLL_CPU_SEL) & 0xf;
++	div_sel = (reg >> PM_CLK_CTRL_REG_OFFSET_CPU_CLK_DIV) & 0x3;
++
++	cpu = (300 + ((cpu_sel / 3) * 100) + ((cpu_sel % 3) * 33)) >> div_sel;
++
++	return cpu;
++}
++EXPORT_SYMBOL(cns3xxx_cpu_clock);
++
++void cns3xxx_wfi(void)
++{
++
++        mb();
++	asm volatile(
++	    "mov r0, #0\n"
++	    "mcr p15, 0, r0, c7, c10, 4\n"
++	    "mcr p15, 0, r0, c7, c0, 4\n"
++	    );
++}
++EXPORT_SYMBOL(cns3xxx_wfi);
++
++/*
++ * cns3xxx_pwr_mode - change CPU power mode
++ * @pwr_mode: CPU power mode
++ */
++void cns3xxx_pwr_mode(unsigned int pwr_mode)
++{
++        u32 data;
++	u32 __iomem *addr;
++
++	if (CNS3XXX_PWR_CPU_MODE_HIBERNATE < pwr_mode)
++	    return;
++	
++	addr = (u32*)CNS3XXX_PM_BASE_VIRT + 0x014; /* PM_CLK_CTRL_REG */
++	
++	data = readl(addr);
++	data &= ~(0x7 << PM_CLK_CTRL_REG_OFFSET_CPU_PWR_MODE);
++	data |= ((pwr_mode & 0x7)<<PM_CLK_CTRL_REG_OFFSET_CPU_PWR_MODE);
++	writel(data, addr);
++}
++EXPORT_SYMBOL(cns3xxx_pwr_mode);
++
++atomic_t usb_pwr_ref = ATOMIC_INIT(0);
++EXPORT_SYMBOL(usb_pwr_ref);
++
++
++static int cns3xxx_pm_clk_write_proc(struct file *file, const char *buffer,
++				     size_t count, loff_t *ppos)
++{
++    if (count) {
++	unsigned int index = PM_CLK_GATE_REG_OFFSET_SDIO + 1, val = 2;
++	sscanf(buffer, "%u %u", &index, &val);
++	if (1 < val)
++	    goto clk_debug_exit;
++
++	if ((0x1 << index) & PM_CLK_GATE_REG_MASK) {
++	    if (val)
++		PM_CLK_GATE_REG_VALUE |= (0x1 << index);
++	    else
++		PM_CLK_GATE_REG_VALUE &= ~(0x1 << index);
++	}
++    }
++clk_debug_exit:
++    return count;
++}
++
++static int cns3xxx_pm_clk_read_proc(struct seq_file *seq, void *unused) {
++#define CLK_STRING(DEV) \
++    "(%.2d): %s\n", PM_CLK_GATE_REG_OFFSET_##DEV, (0x1 & (reg >> \
++							  PM_CLK_GATE_REG_OFFSET_##DEV)) ? "On" : "Off"
++
++    int reg = PM_CLK_GATE_REG_VALUE;
++
++    seq_printf(seq, "PM_CLK_GATE_REG 0x%.8x\n", reg);
++    seq_printf(seq, "SMC  "CLK_STRING(SMC_NFI));
++    seq_printf(seq, "SPI/I2C "CLK_STRING(SPI_PCM_I2C));
++    seq_printf(seq, "GDMA        "CLK_STRING(GDMA));
++    seq_printf(seq, "RTC  "CLK_STRING(RTC));
++    seq_printf(seq, "UART0   "CLK_STRING(UART0));
++    seq_printf(seq, "UART1   "CLK_STRING(UART1));
++    seq_printf(seq, "UART2   "CLK_STRING(UART2));
++    seq_printf(seq, "GPIO        "CLK_STRING(GPIO));
++    seq_printf(seq, "SWITCH  "CLK_STRING(SWITCH));
++    seq_printf(seq, "HCIE        "CLK_STRING(HCIE));
++    seq_printf(seq, "CRYPTO  "CLK_STRING(CRYPTO));
++    seq_printf(seq, "TIMER   "CLK_STRING(TIMER));
++    seq_printf(seq, "USB_OTG "CLK_STRING(USB_OTG));
++    seq_printf(seq, "USB_HOST"CLK_STRING(USB_HOST));
++    seq_printf(seq, "PCIE1   "CLK_STRING(PCIE(1)));
++    seq_printf(seq, "PCIE0   "CLK_STRING(PCIE(0)));
++    seq_printf(seq, "SATA        "CLK_STRING(SATA));
++    seq_printf(seq, "RAID        "CLK_STRING(RAID));
++    seq_printf(seq, "I2S  "CLK_STRING(I2S));
++    seq_printf(seq, "LCDC        "CLK_STRING(LCDC));
++    seq_printf(seq, "CIM  "CLK_STRING(CIM));
++    seq_printf(seq, "GPU  "CLK_STRING(GPU));
++    seq_printf(seq, "SDIO        "CLK_STRING(SDIO));
++
++    return 0;
++} /* cns3xxx_pm_clk_read_proc() */
++
++static int cns3xxx_pm_clk_open_proc(struct inode *inode, struct file *file)
++{
++    return single_open(file, cns3xxx_pm_clk_read_proc, &inode->i_private);
++}
++
++static const struct proc_ops cns3xxx_pm_clk_fops = {
++    .proc_open           = cns3xxx_pm_clk_open_proc,
++    .proc_read           = seq_read,
++    .proc_lseek          = seq_lseek,
++    .proc_release        = single_release,
++    .proc_write          = cns3xxx_pm_clk_write_proc,
++};
++
++
++static int cns3xxx_pm_pll_pd_write_proc(struct file *file, const char *buffer,
++					size_t count, loff_t *ppos)
++{
++    if (count) {
++	unsigned int index = PM_PLL_HM_PD_CTRL_REG_OFFSET_SATA_PHY1 + 1;
++	unsigned int val = 2;
++	sscanf(buffer, "%u %u", &index, &val);
++	if (1 < val)
++	    goto clk_debug_exit;
++
++	if ((0x1 << index) & PM_PLL_HM_PD_CTRL_REG_MASK) {
++	    if (val)
++		PM_PLL_HM_PD_CTRL_REG_VALUE |= (0x1 << index);
++	    else
++		PM_PLL_HM_PD_CTRL_REG_VALUE &= ~(0x1 << index);
++	}
++    }
++clk_debug_exit:
++    return count;
++} /* cns3xxx_pm_pll_pd_write_proc() */
++
++static int cns3xxx_pm_pll_pd_read_proc(struct seq_file *seq, void *unused)
++{
++#define PLL_PD_STRING(DEV) \
++    "(%.2d): %s\n", \
++	PM_PLL_HM_PD_CTRL_REG_OFFSET_PLL_##DEV, \
++	(0x1 & (reg>>PM_PLL_HM_PD_CTRL_REG_OFFSET_PLL_##DEV)) ? "Power Down" : \
++	        "Power Up"
++
++#define PHY_PD_STRING(DEV) \
++    "(%.2d): %s\n", \
++	PM_PLL_HM_PD_CTRL_REG_OFFSET_##DEV, \
++	(0x1 & (reg >> PM_PLL_HM_PD_CTRL_REG_OFFSET_##DEV)) ? "Power Down" : \
++	        "Power Up"
++
++    int reg = PM_PLL_HM_PD_CTRL_REG_VALUE;
++
++    seq_printf(seq, "PM_PLL_HM_PD_CTRL_REG 0x%.8x\n", reg);
++    seq_printf(seq, "RGMII        "PLL_PD_STRING(RGMII));
++    seq_printf(seq, "USB    "PLL_PD_STRING(USB));
++    seq_printf(seq, "LCD    "PLL_PD_STRING(LCD));
++    seq_printf(seq, "I2S    "PLL_PD_STRING(I2S));
++    seq_printf(seq, "I2SCD        "PLL_PD_STRING(I2SCD));
++    seq_printf(seq, "SATA_PHY0 "PHY_PD_STRING(SATA_PHY0));
++    seq_printf(seq, "SATA_PHY1 "PHY_PD_STRING(SATA_PHY1));
++
++    return 0;
++} /* cns3xxx_pm_pll_pd_read_proc() */
++
++static int cns3xxx_pm_pll_pd_open_proc(struct inode *inode, struct file *file)
++{
++    return single_open(file, cns3xxx_pm_pll_pd_read_proc, &inode->i_private);
++}
++
++static const struct proc_ops cns3xxx_pm_pll_pd_fops = {
++    .proc_open           = cns3xxx_pm_pll_pd_open_proc,
++    .proc_read           = seq_read,
++    .proc_lseek          = seq_lseek,
++    .proc_release        = single_release,
++    .proc_write          = cns3xxx_pm_pll_pd_write_proc,
++};
++
++
++const int ddr_speed_str[] = {200, 266, 333, 400};
++
++static int cns3xxx_pm_read_proc(struct seq_file *seq, void *unused)
++{
++
++    seq_printf(seq, "CLK_GATE_REG         0x%.8x\n",
++	       PM_CLK_GATE_REG_VALUE);
++    seq_printf(seq, "SOFT_RST_REG         0x%.8x\n",
++	       PM_SOFT_RST_REG_VALUE);
++    seq_printf(seq, "HS_CFG_REG     0x%.8x\n", PM_HS_CFG_REG_VALUE);
++    seq_printf(seq, "CACTIVE_STA_REG       0x%.8x\n",
++	       PM_CACTIVE_STA_REG_VALUE);
++    seq_printf(seq, "PWR_STA_REG   0x%.8x\n", PM_PWR_STA_REG_VALUE);
++    seq_printf(seq, "CLK_CTRL_REG         0x%.8x\n",
++	       PM_CLK_CTRL_REG_VALUE);
++    seq_printf(seq, "PLL_LCD_I2S_CTRL_REG 0x%.8x\n",
++	       PM_PLL_LCD_I2S_CTRL_REG_VALUE);
++    seq_printf(seq, "PLL_HM_PD_CTRL_REG   0x%.8x\n",
++	       PM_PLL_HM_PD_CTRL_REG_VALUE);
++    seq_printf(seq, "REGULAT_CTRL_REG     0x%.8x\n",
++	       PM_REGULAT_CTRL_REG_VALUE);
++    seq_printf(seq, "WDT_CTRL_REG         0x%.8x\n",
++	       PM_WDT_CTRL_REG_VALUE);
++    seq_printf(seq, "WU_CTRL0_REG         0x%.8x\n",
++	       PM_WU_CTRL0_REG_VALUE);
++    seq_printf(seq, "WU_CTRL1_REG         0x%.8x\n",
++	       PM_WU_CTRL1_REG_VALUE);
++    seq_printf(seq, "CSR_REG 0x%.8x\n", PM_CSR_REG_VALUE);
++
++    seq_printf(seq, "PLL CPU Frequency: ");
++    switch (PM_CLK_CTRL_REG_VALUE & 0xf) {
++    case 0:
++	seq_printf(seq, "300MHz\n");
++	break;
++    case 1:
++	seq_printf(seq, "333MHz\n");
++	break;
++    case 2:
++	seq_printf(seq, "366MHz\n");
++	break;
++    case 3:
++	seq_printf(seq, "400MHz\n");
++	break;
++    case 4:
++	seq_printf(seq, "433MHz\n");
++	break;
++    case 5:
++	seq_printf(seq, "466MHz\n");
++	break;
++    case 6:
++	seq_printf(seq, "500MHz\n");
++	break;
++    case 7:
++	seq_printf(seq, "533MHz\n");
++	break;
++    case 8:
++	seq_printf(seq, "566MHz\n");
++	break;
++    case 9:
++	seq_printf(seq, "600MHz\n");
++	break;
++    default:
++	seq_printf(seq, "!!!!!\n");
++    }
++
++    seq_printf(seq, "CPU clock divider: %d\n",
++		   0x1 << ((PM_CLK_CTRL_REG_VALUE >> 4) & 0x3));
++    seq_printf(seq, "CPU clock: %d MHz\n",
++		   cns3xxx_cpu_clock());
++    seq_printf(seq, "DDR2 clock %d MHz\n",
++		   ddr_speed_str[(PM_CLK_CTRL_REG_VALUE >> 7) & 0x3]);
++    
++    return 0;
++}
++
++static int cns3xxx_pm_open_proc(struct inode *inode, struct file *file)
++{
++    return single_open(file, cns3xxx_pm_read_proc, &inode->i_private);
++}
++
++static const struct proc_ops cns3xxx_pm_fops = {
++    .proc_open           = cns3xxx_pm_open_proc,
++    .proc_read           = seq_read,
++    .proc_lseek         = seq_lseek,
++    .proc_release        = single_release,
++};
++
++
++
++
++static int cns3xxx_pm_clk_ctrl_read_proc(struct seq_file *seq, void *unused)
++{
++#define CLK_CTRL_STRING(DEV) \
++    "(%.2d): %s\n", PM_CLK_CTRL_REG_OFFSET_##DEV, (0x1 & (reg >> \
++							  PM_CLK_CTRL_REG_OFFSET_##DEV)) ? "0x1 On" : "0x0 Off"
++    int reg = PM_CLK_CTRL_REG_VALUE;
++    int tmp, cpu_freq;
++
++    seq_printf(seq, "PM_CLK_CTRL_REG 0x%.8x\n", reg);
++    tmp = reg >> PM_CLK_CTRL_REG_OFFSET_PLL_CPU_SEL & 0xf;
++    seq_printf(seq, "PLL_CPU_SEL        (%.2d): 0x%.1x", PM_CLK_CTRL_REG_OFFSET_PLL_CPU_SEL,
++	       tmp);
++    /* Calculate the clock frequency */
++    cpu_freq = 300 + ((tmp / 3) * 100) + ((tmp % 3) * 33);
++    seq_printf(seq, " (%uMHz) \n", cpu_freq);
++    seq_printf(seq, "CPU_CLK_DIV        (%.2d): 0x%.1x\n", PM_CLK_CTRL_REG_OFFSET_CPU_CLK_DIV,
++	       reg >> PM_CLK_CTRL_REG_OFFSET_CPU_CLK_DIV & 0x3);
++    
++    seq_printf(seq, "DIV_IMMEDIATE      "CLK_CTRL_STRING(DIV_IMMEDIATE));
++
++    seq_printf(seq, "PLL_DDR2_SEL       (%.2d): 0x%.1x\n", PM_CLK_CTRL_REG_OFFSET_PLL_DDR2_SEL,
++	       reg >> PM_CLK_CTRL_REG_OFFSET_PLL_DDR2_SEL & 0x3);
++    seq_printf(seq, "CPU_PWR_MODE       (%.2d): 0x%.1x\n", PM_CLK_CTRL_REG_OFFSET_CPU_PWR_MODE,
++	       reg >> PM_CLK_CTRL_REG_OFFSET_CPU_PWR_MODE & 0x7);
++    seq_printf(seq, "CRYPTO_CLK_SEL     (%.2d): 0x%.1x\n", PM_CLK_CTRL_REG_OFFSET_CRYPTO_CLK_SEL,
++	       reg >> PM_CLK_CTRL_REG_OFFSET_CRYPTO_CLK_SEL & 0x3);
++    seq_printf(seq, "MDC_DIV            (%.2d): 0x%.1x\n", PM_CLK_CTRL_REG_OFFSET_MDC_DIV,
++	       reg >> PM_CLK_CTRL_REG_OFFSET_MDC_DIV & 0x3);
++    seq_printf(seq, "CLKOUT_SEL         (%.2d): 0x%.1x\n", PM_CLK_CTRL_REG_OFFSET_CLKOUT_SEL,
++	       reg >> PM_CLK_CTRL_REG_OFFSET_CLKOUT_SEL & 0xf);
++    seq_printf(seq, "CLKOUT_DIV         (%.2d): 0x%.1x\n", PM_CLK_CTRL_REG_OFFSET_CLKOUT_DIV,
++	       reg >> PM_CLK_CTRL_REG_OFFSET_CLKOUT_DIV & 0x3);
++    seq_printf(seq, "I2SCLK_SEL         (%.2d): 0x%.1x\n", PM_CLK_CTRL_REG_OFFSET_I2SCLK_SEL,
++	       reg >> PM_CLK_CTRL_REG_OFFSET_I2SCLK_SEL & 0x3);
++    seq_printf(seq, "I2SCLK_DIV         (%.2d): 0x%.1x\n", PM_CLK_CTRL_REG_OFFSET_I2SCLK_DIV,
++	       reg >> PM_CLK_CTRL_REG_OFFSET_I2SCLK_DIV & 0x7);
++    
++    seq_printf(seq, "TIMER_SIM_MODE     "CLK_CTRL_STRING(TIMER_SIM_MODE));
++    seq_printf(seq, "PCIE_REF0_EN       "CLK_CTRL_STRING(PCIE_REF0_EN));
++    seq_printf(seq, "PCIE_REF1_EN       "CLK_CTRL_STRING(PCIE_REF1_EN));
++    seq_printf(seq, "DDR2_CHG_EN        "CLK_CTRL_STRING(DDR2_CHG_EN));
++    seq_printf(seq, "I2S_MCLK           "CLK_CTRL_STRING(I2S_MCLK));
++
++    return 0;
++} /* cns3xxx_pm_clk_ctrl_read_proc() */
++
++
++static int cns3xxx_pm_clk_ctrl_open_proc(struct inode *inode, struct file *file)
++{
++    return single_open(file, cns3xxx_pm_clk_ctrl_read_proc, &inode->i_private);
++}
++
++static int cns3xxx_pm_clk_ctrl_write_proc(struct file *file, const char *buffer,
++				     size_t count, loff_t *ppos)
++{
++    if (count) {
++	unsigned int val = 0;
++	sscanf(buffer, "%i", &val);
++	if (val == 0)
++	    goto clk_debug_exit;
++
++	PM_CLK_CTRL_REG_VALUE = val;
++    }
++    
++clk_debug_exit:
++    return count;
++} /* cns3xxx_pm_clk_ctrl_write_proc() */
++
++
++static const struct proc_ops cns3xxx_pm_clk_ctrl_fops = {
++    .proc_open           = cns3xxx_pm_clk_ctrl_open_proc,
++    .proc_read           = seq_read,
++    .proc_lseek         = seq_lseek,
++    .proc_release        = single_release,
++    .proc_write          = cns3xxx_pm_clk_ctrl_write_proc,
++};
++
++
++/*
++ * Berto : Here is the means by which we encourage online CPU
++ * frequency adjustment which is done mainly in order to mitigate
++ * CPU overheating issues. It would be preferable to have been
++ * able to do this via the cpufreq drivers however I simply don't
++ * have the understanding or motivation to implement that properly.
++ * Out experiments show that values below about 400MHz lead
++ * to the Ethernet interface not working.
++ */
++
++extern unsigned long loops_per_jiffy;
++
++static int cns3xxx_pm_cpu_freq_read_proc(struct seq_file *seq, void *unused)
++{
++
++    int reg = PM_CLK_CTRL_REG_VALUE;
++    int cpu_freq_index, div, cpu_freq, actual_freq;
++
++    cpu_freq_index = reg >> PM_CLK_CTRL_REG_OFFSET_PLL_CPU_SEL & 0xf;
++    cpu_freq = 300 + ((cpu_freq_index / 3) * 100) + ((cpu_freq_index % 3) * 33);
++    div = (reg >> PM_CLK_CTRL_REG_OFFSET_CPU_CLK_DIV) & 0x3;
++    actual_freq = cpu_freq >> div;
++    
++    seq_printf(seq, "%u %u\n\n", cpu_freq_index, div);
++    seq_printf(seq, "CPU Frequency Index: %u \n", cpu_freq_index);
++    seq_printf(seq, "CPU Frequency (300 + (100 / Index)): %uMHz \n", cpu_freq);
++    seq_printf(seq, "CPU Frequency Divider/Shift: %u\n", div);
++    seq_printf(seq, "CPU Clock (Freq >> Div) : %uMHz \n", actual_freq);
++    seq_printf(seq, "BogoMIPS / Loops per Jiffy: %lu.%02lu (%lu) \n\n",
++	       loops_per_jiffy/(500000/HZ),
++	       (loops_per_jiffy/(5000/HZ)) % 100,
++	       loops_per_jiffy);
++    seq_printf(seq, "Only CPU Frequency Index values between 3 and 12 \n");
++    seq_printf(seq, "and a divider vale of 0 are supported. Other values \n");
++    seq_printf(seq, "may lead to random system failures.\n");
++
++    
++    return 0;
++} /* cns3xxx_pm_cpu_freq_read_proc() */
++
++
++static int cns3xxx_pm_cpu_freq_open_proc(struct inode *inode, struct file *file)
++{
++    return single_open(file, cns3xxx_pm_cpu_freq_read_proc, &inode->i_private);
++}
++
++static int cns3xxx_pm_cpu_freq_write_proc(struct file *file, const char *buffer,
++					  size_t count, loff_t *ppos)
++{
++    uint val, vars;
++    uint old_freq_index, new_freq_index = 255;
++    uint old_div, new_div = 0;
++
++    if (!count)
++	return count;
++    
++    vars = sscanf(buffer, "%u %u", &new_freq_index, &new_div);
++    if (vars < 1) {
++	return -1;
++    }
++    
++    if (new_freq_index > 12)
++	return -1;
++
++    if (vars == 1) {
++	new_div = 0;
++    }
++    
++    if (new_div > 2)
++	return -1;
++
++    val = PM_CLK_CTRL_REG_VALUE;
++
++    old_freq_index = val & 0xf;
++    old_div = (val >> PM_CLK_CTRL_REG_OFFSET_CPU_CLK_DIV) & 0x3; 
++
++    if (old_div == new_div && new_freq_index == old_freq_index) {
++	return count;
++    }
++
++    PM_CLK_CTRL_REG_VALUE = (val & (~0x3f)) | ((new_freq_index & 0xf) + ((new_div & 0x3) << PM_CLK_CTRL_REG_OFFSET_CPU_CLK_DIV));
++
++    /*
++     * Warning. This bit is not very elegant and would probably make
++     * a proper Linux kernel coder's eyes bleed. Ideally "cpufreq_callback()"
++     * should be called but I can't figure out how to accomplish that.
++     *
++     * This part recalibrates the periodic timer interrupt so that it
++     * generates a "tick" at the right interval given the new CPU frequency.
++     */
++    cns3xxx_set_periodic(NULL);
++    calibrate_delay();
++					     
++    return count;
++} /* cns3xxx_pm_cpu_freq_write_proc() */
++
++
++static const struct proc_ops cns3xxx_pm_cpu_freq_fops = {
++    .proc_open           = cns3xxx_pm_cpu_freq_open_proc,
++    .proc_read           = seq_read,
++    .proc_lseek         = seq_lseek,
++    .proc_release        = single_release,
++    .proc_write          = cns3xxx_pm_cpu_freq_write_proc,
++};
++
++static int __init cns3xxx_pm_proc_init(void)
++{
++    cns3xxx_pm_proc_entry = proc_create("pm", S_IFREG | S_IRUGO,
++					cns3xxx_proc_dir, &cns3xxx_pm_fops);
++    cns3xxx_pm_clk_proc_entry = proc_create("pm_clk", S_IFREG | S_IRUGO,
++					    cns3xxx_proc_dir, &cns3xxx_pm_clk_fops);
++    cns3xxx_pm_pll_pd_proc_entry = proc_create("pm_pll_pd", S_IFREG | S_IRUGO,
++					       cns3xxx_proc_dir, &cns3xxx_pm_pll_pd_fops);
++    cns3xxx_pm_clk_ctrl_entry = proc_create("pm_clk_ctrl", S_IFREG | S_IRUGO,
++						cns3xxx_proc_dir, &cns3xxx_pm_clk_ctrl_fops);
++    cns3xxx_pm_cpu_freq_entry = proc_create("pm_cpu_freq", S_IFREG | S_IRUGO,
++						cns3xxx_proc_dir, &cns3xxx_pm_cpu_freq_fops);
++    return 1;
++}
++
++
++static int __init cns3xxx_pm_init(void) {
++
++    cns3xxx_lp_hs(PM_HS_CFG_REG_MASK_SUPPORT);
++    cns3xxx_pm_proc_init();
++    return 0;
++}
++        
++
++
++
++late_initcall(cns3xxx_pm_init);
+diff --git a/arch/arm/mach-cns3xxx/pm.h b/arch/arm/mach-cns3xxx/pm.h
+new file mode 100644
+index 000000000..61b73e59f
+--- /dev/null
++++ b/arch/arm/mach-cns3xxx/pm.h
+@@ -0,0 +1,20 @@
++/* SPDX-License-Identifier: GPL-2.0-only */
++/*
++ * Copyright 2000 Deep Blue Solutions Ltd
++ * Copyright 2004 ARM Limited
++ * Copyright 2008 Cavium Networks
++ */
++
++#ifndef __CNS3XXX_PM_H
++#define __CNS3XXX_PM_H
++
++#include <linux/atomic.h>
++
++void cns3xxx_pwr_clk_en(unsigned int block);
++void cns3xxx_pwr_clk_dis(unsigned int block);
++void cns3xxx_pwr_power_up(unsigned int block);
++void cns3xxx_pwr_power_down(unsigned int block);
++
++extern atomic_t usb_pwr_ref;
++
++#endif /* __CNS3XXX_PM_H */
+diff --git a/arch/arm/mach-cns3xxx/seagate.c b/arch/arm/mach-cns3xxx/seagate.c
+new file mode 100644
+index 000000000..e90a74378
+--- /dev/null
++++ b/arch/arm/mach-cns3xxx/seagate.c
+@@ -0,0 +1,829 @@
++/*
++ * Cavium Networks CNS3420 Validation Board
++ *
++ * Copyright 2000 Deep Blue Solutions Ltd
++ * Copyright 2008 ARM Limited
++ * Copyright 2008 Cavium Networks
++ *		  Scott Shu
++ * Copyright 2010 MontaVista Software, LLC.
++ *		  Anton Vorontsov <avorontsov@mvista.com>
++ *
++ * This file is free software; you can redistribute it and/or modify
++ * it under the terms of the GNU General Public License, Version 2, as
++ * published by the Free Software Foundation.
++ */
++
++#include <linux/init.h>
++#include <linux/kernel.h>
++#include <linux/compiler.h>
++#include <linux/io.h>
++#include <linux/dma-mapping.h>
++#include <linux/serial_core.h>
++#include <linux/serial_8250.h>
++#include <linux/platform_device.h>
++#include <linux/poll.h>
++#include <linux/proc_fs.h>
++#include <linux/memblock.h>
++#include <linux/mtd/mtd.h>
++#include <linux/mtd/physmap.h>
++#include <linux/mtd/partitions.h>
++#include <linux/usb/ehci_pdriver.h>
++#include <linux/usb/ohci_pdriver.h>
++#include <linux/spi/spi.h>
++#include <asm/setup.h>
++#include <asm/mach-types.h>
++#include <asm/mach/arch.h>
++#include <asm/mach/map.h>
++#include <asm/mach/time.h>
++#include <linux/platform_data/cns3xxx.h>
++#include <linux/platform_data/gpio-cns3xxx.h>
++#include <mach/pm.h>
++#include "core.h"
++#include "devices.h"
++
++#ifdef CONFIG_DEBUG_FS 
++#include <linux/debugfs.h>
++#endif
++
++extern struct smp_operations cns3xxx_smp_ops;
++
++/*
++ * UART
++ */
++static void __init cns3420_early_serial_setup(void)
++{
++#ifdef CONFIG_SERIAL_8250_CONSOLE
++	static struct uart_port cns3420_serial_port = {
++		.membase        = (void __iomem *)CNS3XXX_UART0_BASE_VIRT,
++		.mapbase        = CNS3XXX_UART0_BASE,
++		.irq            = IRQ_CNS3XXX_UART0,
++		.iotype         = UPIO_MEM,
++		.flags          = UPF_BOOT_AUTOCONF | UPF_FIXED_TYPE,
++		.regshift       = 2,
++		.uartclk        = 24000000,
++		.line           = 0,
++		.type           = PORT_16550A,
++		.fifosize       = 16,
++	};
++
++	early_serial_setup(&cns3420_serial_port);
++#endif
++}
++
++
++/*
++ * USB
++ */
++static struct resource cns3xxx_usb_ehci_resources[] = {
++	[0] = {
++		.start = CNS3XXX_USB_BASE,
++		.end   = CNS3XXX_USB_BASE + SZ_16M - 1,
++		.flags = IORESOURCE_MEM,
++	},
++	[1] = {
++		.start = IRQ_CNS3XXX_USB_EHCI,
++		.end = IRQ_CNS3XXX_USB_EHCI,
++		.flags = IORESOURCE_IRQ,
++	},
++};
++
++static u64 cns3xxx_usb_ehci_dma_mask = DMA_BIT_MASK(32);
++
++#ifdef CNS3XXX_DEBUG_USB_REG_DUMP
++static void cns3xxx_dump_regs(void *reg_base, uint max_offset) {
++
++    u32 offset;
++
++    printk (" %s Dump regs \n", __FUNCTION__);
++    printk (" Base : 0x%px \n", reg_base);
++    for (offset = 0x0; offset < max_offset; offset += 16) {
++
++	printk (" %04x : %08x   %08x  %08x  %08x \n",
++		offset,
++		readl(reg_base + offset),
++		readl(reg_base + offset + 4),
++		readl(reg_base + offset + 8),
++		readl(reg_base + offset + 12));
++    }
++
++} /* cns3xxx_dump_regs() */
++#endif
++
++static int csn3xxx_usb_power_on(struct platform_device *pdev)
++{
++	/*
++	 * EHCI and OHCI share the same clock and power,
++	 * resetting twice would cause the 1st controller been reset.
++	 * Therefore only do power up  at the first up device, and
++	 * power down at the last down device.
++	 *
++	 * Set USB AHB INCR length to 16
++	 */
++	if (atomic_inc_return(&usb_pwr_ref) == 1) {
++		cns3xxx_pwr_power_up(1 << PM_PLL_HM_PD_CTRL_REG_OFFSET_PLL_USB);
++		cns3xxx_pwr_clk_en(1 << PM_CLK_GATE_REG_OFFSET_USB_HOST);
++		cns3xxx_pwr_soft_rst(1 << PM_SOFT_RST_REG_OFFST_USB_HOST);
++		
++		// This was in generic but it's not in seagate. It makes no difference
++		// Leaving here just to cover up register setting differences. Remove if it
++		// doesn't help.
++		writel( (readl(((void *)(CNS3XXX_MISC_BASE_VIRT+0x04)))| (0X2<<24)), (void *)(CNS3XXX_MISC_BASE_VIRT+0x04));//Jacky-20100921: INCR4-->INCR16
++		// The statement below is also used and has the same effect
++                //		__raw_writel((__raw_readl(MISC_CHIP_CONFIG_REG) | (0X2 << 24)),
++		//	MISC_CHIP_CONFIG_REG);
++
++	}
++
++#ifdef CNS3XXX_DEBUG_USB_REG_DUMP
++	printk (" %s Dumping Power Registers \n", __FUNCTION__);
++	cns3xxx_dump_regs(PM_CLK_GATE_REG, 0x40);
++	printk (" %s Dumping MISC USB control Registers \n", __FUNCTION__);
++	cns3xxx_dump_regs((void *)MISC_MEM_MAP(0x800), 0x20);
++	printk (" %s Dumping GIC BASE Registers \n", __FUNCTION__);
++	cns3xxx_dump_regs((void *)CNS3XXX_TC11MP_GIC_CPU_BASE_VIRT, 0x100);
++	printk (" %s Dumping GIC Dist Registers \n", __FUNCTION__);
++	cns3xxx_dump_regs((void *)CNS3XXX_TC11MP_GIC_DIST_BASE_VIRT, 0x200);
++#endif /* CNS3XXX_DEBUG_USB_REG_DUMP */
++	return 0;
++}
++
++static void csn3xxx_usb_power_off(struct platform_device *pdev)
++{
++	/*
++	 * EHCI and OHCI share the same clock and power,
++	 * resetting twice would cause the 1st controller been reset.
++	 * Therefore only do power up  at the first up device, and
++	 * power down at the last down device.
++	 */
++    if (atomic_dec_return(&usb_pwr_ref) == 0) {
++		cns3xxx_pwr_clk_dis(1 << PM_CLK_GATE_REG_OFFSET_USB_HOST);
++    }
++}
++
++static struct usb_ehci_pdata cns3xxx_usb_ehci_pdata = {
++	.power_on	= csn3xxx_usb_power_on,
++	.power_off	= csn3xxx_usb_power_off,
++};
++
++static struct platform_device cns3xxx_usb_ehci_device = {
++//	.name          = "cns3xxx-ehci",
++       	.name          = "ehci-platform",
++	.num_resources = ARRAY_SIZE(cns3xxx_usb_ehci_resources),
++	.resource      = cns3xxx_usb_ehci_resources,
++	.dev           = {
++		.dma_mask          = &cns3xxx_usb_ehci_dma_mask,
++		.coherent_dma_mask = DMA_BIT_MASK(32),
++		.platform_data     = &cns3xxx_usb_ehci_pdata,
++	},
++};
++
++static struct resource cns3xxx_usb_ohci_resources[] = {
++	[0] = {
++		.start = CNS3XXX_USB_OHCI_BASE,
++		.end   = CNS3XXX_USB_OHCI_BASE + SZ_16M - 1,
++		.flags = IORESOURCE_MEM,
++	},
++	[1] = {
++		.start = IRQ_CNS3XXX_USB_OHCI,
++		.end = IRQ_CNS3XXX_USB_OHCI,
++		.flags = IORESOURCE_IRQ,
++	},
++};
++
++static u64 cns3xxx_usb_ohci_dma_mask = DMA_BIT_MASK(32);
++
++static struct usb_ohci_pdata cns3xxx_usb_ohci_pdata = {
++	.num_ports	= 1,
++	.power_on	= csn3xxx_usb_power_on,
++	.power_off	= csn3xxx_usb_power_off,
++};
++
++static struct platform_device cns3xxx_usb_ohci_device = {
++	.name          = "ohci-platform",
++	.num_resources = ARRAY_SIZE(cns3xxx_usb_ohci_resources),
++	.resource      = cns3xxx_usb_ohci_resources,
++	.dev           = {
++		.dma_mask          = &cns3xxx_usb_ohci_dma_mask,
++		.coherent_dma_mask = DMA_BIT_MASK(32),
++		.platform_data	   = &cns3xxx_usb_ohci_pdata,
++	},
++};
++
++/*
++ * Ethernet
++ */
++
++/*
++ * Note : The first hwaddr entry below sets the default
++ * Ethernet MAC address of the Seagate Central 
++ * Single Bay to 02:5e:9a:7e:ce:00 in the case that
++ * a MAC address can't be retrieved from flash.
++ *
++ * I can't find any other constant but unique per unit 
++ * values to derive a MAC address from so I decided that 
++ * having a predictable MAC address was better than a 
++ * randomly generated one. It's a little bit dangerous 
++ * because if there's more than one Seagate Central on
++ * a LAN using this "default" then there will be major 
++ * network problems.
++ */
++static struct cns3xxx_plat_info seagate_net_data = {  
++	.ports = 0x01,
++	.hwaddr = {{0x02, 0x5e, 0x9a, 0x7e, 0xce, 0x00},
++		   {0x02, 0x5e, 0x9a, 0x7e, 0xce, 0x01},
++		   {0x02, 0x5e, 0x9a, 0x7e, 0xce, 0x02},
++		   {0x02, 0x5e, 0x9a, 0x7e, 0xce, 0x03}
++	},
++	.phy = {
++		0,
++		1,
++		2,
++	},
++};
++
++static struct resource seagate_net_resource[] = {
++	{
++		.name = "eth0_mem",
++		.start = CNS3XXX_SWITCH_BASE,
++		.end = CNS3XXX_SWITCH_BASE + SZ_4K - 1,
++		.flags = IORESOURCE_MEM
++	}, {
++		.name = "eth_rx",
++		.start = IRQ_CNS3XXX_SW_R0RXC,
++		.end = IRQ_CNS3XXX_SW_R0RXC,
++		.flags = IORESOURCE_IRQ
++	}, {
++		.name = "eth_stat",
++		.start = IRQ_CNS3XXX_SW_STATUS,
++		.end = IRQ_CNS3XXX_SW_STATUS,
++		.flags = IORESOURCE_IRQ
++	}
++};
++
++static u64 seagate_net_dmamask = DMA_BIT_MASK(32);
++static struct platform_device seagate_net_device = {
++	.name = "cns3xxx_eth",
++	.num_resources = ARRAY_SIZE(seagate_net_resource),
++	.resource = seagate_net_resource,
++	.dev = {
++		.dma_mask = &seagate_net_dmamask,
++		.coherent_dma_mask = DMA_BIT_MASK(32),
++		.platform_data = &seagate_net_data,
++	}
++};
++
++
++
++/* RTC */
++static struct resource cns3xxx_rtc_resources[] = {
++    [0] = {
++	.start = CNS3XXX_RTC_BASE,
++	.end   = CNS3XXX_RTC_BASE + PAGE_SIZE - 1,
++	.flags = IORESOURCE_MEM,
++    },
++    [1] = {
++	.start = IRQ_CNS3XXX_RTC,
++	.end   = IRQ_CNS3XXX_RTC,
++	.flags = IORESOURCE_IRQ,
++    }
++};
++
++static struct platform_device cns3xxx_rtc_device = {
++    .name      = "cns3xxx-rtc",
++    .id          = -1,
++    .num_resources  = ARRAY_SIZE(cns3xxx_rtc_resources),
++    .resource       = cns3xxx_rtc_resources,
++};
++
++
++/* GPIO */
++static struct resource cns3xxx_gpio_resources[] = {
++    [0] = {
++	.start = CNS3XXX_GPIOA_BASE,
++	.end   = CNS3XXX_GPIOA_BASE + GPIO_BOUNCE_PRESCALE_OFFSET + 3,
++	.flags = IORESOURCE_MEM,
++	.name  = "GPIOA",
++    },
++    [1] = {
++	.start = CNS3XXX_GPIOB_BASE,
++	.end   = CNS3XXX_GPIOB_BASE + GPIO_BOUNCE_PRESCALE_OFFSET + 3,
++	.flags = IORESOURCE_MEM,
++	.name  = "GPIOB",
++    },
++    [2] = {
++	.start = IRQ_CNS3XXX_GPIOA,
++	.end = IRQ_CNS3XXX_GPIOA,
++	.flags = IORESOURCE_IRQ,
++	.name  = "GPIOA",
++    },
++    [3] = {
++	.start = IRQ_CNS3XXX_GPIOB,
++	.end = IRQ_CNS3XXX_GPIOB,
++	.flags = IORESOURCE_IRQ,
++	.name  = "GPIOB",
++    },
++    [4] = {
++	.start = CNS3XXX_MISC_BASE,
++	.end   = CNS3XXX_MISC_BASE + 0x799,
++	.flags = IORESOURCE_MEM,
++	.name  = "MISC"
++    },
++
++};
++
++static struct platform_device cns3xxx_gpio_device = {
++    .name           = "cns3xxx-gpio",
++    .num_resources  = ARRAY_SIZE(cns3xxx_gpio_resources),
++    .resource       = cns3xxx_gpio_resources,
++};
++
++
++static struct platform_device cns3xxx_spi_controller_device = {
++    .name           = "cns3xxx_spi",
++};
++
++
++struct spi_flash_platform_data {
++    char            *name;
++    struct mtd_partition *parts;
++    unsigned int    nr_parts;
++
++    char            *type;
++
++    /* we'll likely add more ... use JEDEC IDs, etc */
++};
++
++
++
++/* SPI */
++static struct mtd_partition cns3xxx_spi_partitions[] = {
++    {
++	.name           = "SPI-UBoot",
++	.offset         = 0,
++	.size           = 0x30000,
++	.mask_flags     = 0, //MTD_WRITEABLE, /* force read-only */
++    },
++#ifdef CONFIG_CIRRUS_DUAL_MTD_ENV
++    {
++	.name           = "SPI-UBootEnv1",
++	.offset         = 0x30000,
++	.size           = 0x08000,
++	.mask_flags     = 0,
++    },
++    {
++	.name           = "SPI-UBootEnv2",
++	.offset         = 0x38000,
++	.size           = 0x08000,
++	.mask_flags     = 0,
++    },
++#else
++    {
++	.name           = "SPI-UBootEnv",
++	.offset         = 0x30000,
++	.size           = 0x10000,
++	.mask_flags     = 0,
++    },
++#endif
++    {
++	.name           = "SPI-FileSystem",
++	.offset         = 0x40000,
++	.size           = MTDPART_SIZ_FULL,
++	.mask_flags     = 0,
++    },
++};
++
++static struct spi_flash_platform_data cns3xxx_spi_flash_data = {
++    .parts          = cns3xxx_spi_partitions,
++    .nr_parts       = ARRAY_SIZE(cns3xxx_spi_partitions),
++};
++
++
++static struct spi_board_info __initdata cns3xxx_spi_devices[] = {
++    [0] = {
++	.modalias               = "m25p80",
++	.bus_num                = 1,
++	.chip_select            = 0,
++	.max_speed_hz           = 25 * 1000 * 1000,
++	.platform_data          =  &cns3xxx_spi_flash_data,
++    }, {
++#if defined(CONFIG_LE8221_CONTROL)
++	.modalias               = "le88221",
++#elif defined(CONFIG_SI3226_CONTROL_API)
++	.modalias               = "si3226",
++	#endif
++	.bus_num                = 1,
++	.chip_select            = 1,
++	.max_speed_hz           = 25 * 1000 * 1000,
++    },
++};
++
++
++/*
++ * LEDS
++ */
++static struct platform_device cns3xxx_leds_device = {
++    .name       = "cns3xxx_leds",
++    .id     = 1,
++    .dev        = {
++	.platform_data  = NULL,
++    },
++};
++
++#ifdef CONFIG_DEBUG_FS
++
++struct dentry *cns3xxx_debugfs_dir;
++
++/*
++ * Debug file
++ */
++
++static void cns3xxx_debugfs_dump_regs(struct seq_file *s, void *reg_base, uint max_offset) {
++
++    u32 offset;
++
++    seq_printf (s, " Base : 0x%px \n", reg_base);
++    for (offset = 0x0; offset < max_offset; offset += 16) {
++
++	seq_printf (s, " %04x :  %08x    %08x    %08x    %08x \n",
++		offset,
++		readl(reg_base + offset),
++		readl(reg_base + offset + 4),
++		readl(reg_base + offset + 8),
++		readl(reg_base + offset + 12));
++    }
++
++} /* cns3xxx_debugfs_dump_regs() */
++
++static int cns3xxx_debugfs_show_all(struct seq_file *s, void *unused)
++{
++
++    seq_printf(s, "cns3xxx debug info: \n");
++
++    seq_printf(s, "\nCNS3XXX_TC11MP_SCU_BASE_VIRT : \n");
++    cns3xxx_debugfs_dump_regs(s, (void *)CNS3XXX_TC11MP_SCU_BASE_VIRT, 0x100);
++    seq_printf(s, "\nCNS3XXX_TC11MP_GIC_CPU_BASE_VIRT : \n");
++    cns3xxx_debugfs_dump_regs(s, (void *)CNS3XXX_TC11MP_GIC_CPU_BASE_VIRT, 0x100);
++    seq_printf(s, "\nCNS3XXX_TC11MP_GIC_DIST_BASE_VIRT : \n");
++    cns3xxx_debugfs_dump_regs(s, (void *)CNS3XXX_TC11MP_GIC_DIST_BASE_VIRT, 0x1000);
++    seq_printf(s, "\nCNS3XXX_USB_BASE_VIRT \n");
++    cns3xxx_debugfs_dump_regs(s, (void *)CNS3XXX_USB_BASE_VIRT, 0x104);
++    seq_printf(s, "\nPower Registers \n");
++    cns3xxx_debugfs_dump_regs(s, (void *)PM_CLK_GATE_REG, 0x40);
++    seq_printf(s, "\nMISC USB control Registers \n");
++    cns3xxx_debugfs_dump_regs(s, (void *)MISC_MEM_MAP(0x800), 0x20);
++    seq_printf(s, "\nCNS3XXX_MISC_BASE_VIRT Misc Registers \n");
++    cns3xxx_debugfs_dump_regs(s, (void *)CNS3XXX_MISC_BASE_VIRT, 0xb00);
++    return 0;
++}
++
++
++static int debugfs_open(struct inode *inode, struct file *file)
++{
++    return single_open(file, cns3xxx_debugfs_show_all, &inode->i_private);
++}
++
++static const struct file_operations debug_fops = {
++    .open           = debugfs_open,
++    .read           = seq_read,
++    .llseek         = seq_lseek,
++    .release        = single_release,
++};
++
++static int __init cns3xxx_debugfs_init(void)
++{
++    cns3xxx_debugfs_dir = debugfs_create_dir("cns3xxx", NULL);
++    debugfs_create_file("cns3xxx-dump", S_IRUGO, cns3xxx_debugfs_dir, NULL, &debug_fops);
++    return 0;
++}
++
++#endif /* CONFIG_DEBUG_FS */
++
++#ifdef CONFIG_CNS3XXX_FAKE_SGNOTIFY_NODE
++/*
++ * Value below set as per original seagate firmware
++ */
++#define CNS3XXX_FAKE_SGNOTIFY_MAJOR  60
++
++// #define DEBUG_FAKE_SGNOTIFY
++//
++// Note : We'll probably get rid of these debugs
++// assuming nothing unexpected happens in the next
++// few years of running this feature
++
++static loff_t cns3xxx_fake_sgnotify_lseek(struct file *file,
++					  loff_t offset,
++					  int orig)
++{
++#ifdef DEBUG_FAKE_SGNOTIFY
++	static int debug_count = 0;
++
++	if (debug_count++ < 5) {
++		printk ("%s :\n", __FUNCTION__);
++	}
++	if (debug_count > 10000) {
++		debug_count = 0;
++	}
++#endif
++	return 0;
++}
++
++static ssize_t cns3xxx_fake_sgnotify_read(struct file *file,
++					  char __user *buf,
++					  size_t count,
++					  loff_t *ppos)
++{
++#ifdef DEBUG_FAKE_SGNOTIFY
++	static int debug_count = 0;
++
++	if (debug_count++ < 5) {
++		printk ("%s :\n", __FUNCTION__);
++	}
++	if (debug_count > 1000) {
++		debug_count = 0;
++	}
++#endif
++	return 0;
++}
++
++static ssize_t cns3xxx_fake_sgnotify_write(struct file *file,
++					   const char __user *buf,
++					   size_t count,
++					   loff_t *ppos)
++{
++#ifdef DEBUG_FAKE_SGNOTIFY
++	static int debug_count = 0;
++
++	if (debug_count++ < 20) {
++		printk ("%s count %d string %*s \n", __FUNCTION__, count, count, buf);
++	}
++	if (debug_count > 10000) {
++		debug_count = 0;
++	}
++#endif
++	return count;
++}
++static int cns3xxx_fake_sgnotify_open(struct inode *inode, struct file *file)
++{
++#ifdef DEBUG_FAKE_SGNOTIFY
++	static int debug_count = 0;
++
++	if (debug_count++ < 40) {
++		printk ("%s  \n", __FUNCTION__);
++	}
++	if (debug_count > 1000) {
++		debug_count = 0;
++	}
++#endif
++	return 0;
++}
++
++static __poll_t
++cns3xxx_fake_sgnotify_poll(struct file *file, poll_table *wait)
++{
++#ifdef DEBUG_FAKE_SGNOTIFY
++	static int debug_count = 0;
++		
++	if (debug_count < 20) {
++		printk ("%s : Start \n", __FUNCTION__);
++	}
++
++	if (debug_count > 100) {
++		debug_count = 0;
++	}
++#endif
++	return (POLLOUT | POLLWRNORM);  // Ready for writing
++}
++
++/*
++ * Numbers taken from /media_server/runScannerDaemon.py
++ */
++#define SG_FS_NOTIFY_GET_INFO        0x5301
++#define SG_FS_NOTIFY_ACK             0x5302
++#define SG_FS_NOTIFY_SET_WATCH_DIR   0x5303
++#define SG_FS_NOTIFY_START_WATCH     0x5306
++#define SG_FS_NOTIFY_ADD_IGNORE_DIR  0x5308
++
++
++/*
++ * This set of data is meant to indicate that the sgnotify
++ * module has not detected any changes to the file systems.
++ * In reality files may have indeed changed but this fake
++ * module ignores them all.
++ */
++int cns3xxx_fake_sgnotify_info[16] = {0, 0, 0, 0,
++	0, 0, 0, 0,
++	0, 0, 0, 0,
++	0, 0, 0, 0};
++
++
++/*
++ * cns3xxx_fake_sgnotify_ioctl()
++ * This ioctl handling function hopefully convinces the
++ * calling process that no changes have occured and so
++ * the Seagate Media Server doesn't need to do anything.
++ */
++static long cns3xxx_fake_sgnotify_ioctl(struct file *file,
++		       unsigned int cmd, unsigned long arg)
++{
++	void __user *argp = (void __user *)arg;
++	int res;
++#ifdef DEBUG_FAKE_SGNOTIFY
++	unsigned char *cargp = argp;
++	static int debug_count = 0;
++
++	if (debug_count++ < 6) {
++		printk ("%s : count = %d cmd = 0x%x arg = %lu \n", __FUNCTION__, debug_count, cmd, arg);
++		printk ("%s : Data 0x%hhx 0x%hhx 0x%hhx 0x%hhx 0x%hhx 0x%hhx 0x%hhx 0x%hhx\n",
++			__FUNCTION__,
++			cargp[0], cargp[1], cargp[2], cargp[3],
++			cargp[4], cargp[5], cargp[6], cargp[7]); 
++	}
++	if (debug_count > 10000) {
++		debug_count = 0;
++	}
++#endif
++	switch (cmd) {
++	case SG_FS_NOTIFY_GET_INFO:
++		res = copy_to_user(argp, &cns3xxx_fake_sgnotify_info,
++				   sizeof(cns3xxx_fake_sgnotify_info));
++		if (res) {
++			printk ("%s : Fault copying cns3xxx_fake_sgnotify_info \n",
++				__FUNCTION__);
++			return -EFAULT;
++		}
++		return 0;
++
++	case SG_FS_NOTIFY_ACK:
++		return 0;
++
++	case SG_FS_NOTIFY_START_WATCH:
++		/*
++		 * Normally invoked once as the server starts.
++		 */
++		return 0;
++		
++	default:
++#ifdef DEBUG_FAKE_SGNOTIFY
++		printk ("%s : UNEXPECTED IOCTL cmd = 0x%x arg = %lu \n", __FUNCTION__, cmd, arg);
++		printk ("%s : Data 0x%hhx 0x%hhx 0x%hhx 0x%hhx 0x%hhx 0x%hhx 0x%hhx 0x%hhx\n",
++			__FUNCTION__,
++			cargp[0], cargp[1], cargp[2], cargp[3],
++			cargp[4], cargp[5], cargp[6], cargp[7]);
++#endif
++		return 0;
++	}
++	return 0;
++}
++static int cns3xxx_fake_sgnotify_release(struct inode *inode, struct file *file)
++{
++	return 0;
++}
++
++static const struct file_operations cns3xxx_fake_sgnotify_fops = {
++	.owner = THIS_MODULE,
++	.llseek = cns3xxx_fake_sgnotify_lseek,
++	.read = cns3xxx_fake_sgnotify_read,
++	.write = cns3xxx_fake_sgnotify_write,
++	.open = cns3xxx_fake_sgnotify_open,
++	.poll = cns3xxx_fake_sgnotify_poll,
++	.unlocked_ioctl = cns3xxx_fake_sgnotify_ioctl,
++	.compat_ioctl = cns3xxx_fake_sgnotify_ioctl,
++	.release = cns3xxx_fake_sgnotify_release,
++};
++
++static int __init cns3xxx_fake_sgnotify_init(void)
++{
++        int result;
++	result = register_chrdev(CNS3XXX_FAKE_SGNOTIFY_MAJOR, "sgfsnotify",
++				 &cns3xxx_fake_sgnotify_fops);
++	if (result < 0) {
++		printk(KERN_ERR "cns3xxx_fake_sgnotify: cannot register.\n");
++		return result;
++	}
++	return 0;
++} /* cns3xxx_fake_sgnotify_init() */
++
++#endif /* CONFIG_CNS3XXX_FAKE_SGNOTIFY_NODE */
++
++/*
++ * Initialization
++ */
++static struct platform_device *cns3420_pdevs[] __initdata = {
++        &cns3xxx_rtc_device,        
++        &cns3xxx_gpio_device,
++	&cns3xxx_leds_device,
++        &cns3xxx_spi_controller_device,
++//	&cns3420_nor_pdev,
++	&cns3xxx_usb_ehci_device,
++	&cns3xxx_usb_ohci_device,
++	&seagate_net_device,
++};
++
++struct proc_dir_entry *cns3xxx_proc_dir;
++EXPORT_SYMBOL_GPL(cns3xxx_proc_dir);
++
++static void __init cns3420_init(void)
++{
++	cns3xxx_l2x0_init();
++
++	printk(KERN_INFO "CNS3420 Kernel specific features enabled: "
++#ifdef CONFIG_ARM_64KB_MMU_PAGE_SIZE_SUPPORT
++	       "64KB page size, "
++#endif
++#ifdef CONFIG_SMP
++	       "SMP, "
++#endif
++	       "\n");
++	printk(KERN_INFO "Seagate Central: "
++#ifdef CONFIG_GPIO_CNS3XXX
++	       "GPIO, "
++#endif
++
++#ifdef CONFIG_LEDS_CNS3XXX
++	       "LEDs, "
++#endif
++
++#ifdef CONFIG_CIRRUS_DUAL_MTD_ENV
++	       "Dual uboot env, "
++#endif
++
++#ifdef CONFIG_CNS3XXX_ETH
++	       "Ethernet, "
++#ifdef CONFIG_CNS3XXX_ETHADDR_IN_FLASH
++	       "MAC addr flash, "
++#endif
++#endif
++
++#ifdef CONFIG_RTC_DRV_CNS3XXX
++	       "RTC, "
++#ifdef CONFIG_RTC_DRV_CNS3XXX_LOG_IN_FLASH
++	       "RTC log flash, "
++#endif
++#endif	       
++
++#ifdef CONFIG_SPI_CNS3XXX
++	       "SPI, "
++#endif
++
++#ifdef CONFIG_CNS3XXX_FAKE_SGNOTIFY_NODE
++	       "Fake sgnotify, "
++#endif
++	       "\n");
++	
++	platform_add_devices(cns3420_pdevs, ARRAY_SIZE(cns3420_pdevs));
++
++	cns3xxx_ahci_init();
++#ifndef CONFIG_MACH_SEAGATE_CENTRAL
++	/*
++	 * Enabling sdhci seems to stop USB working on 
++	 * Segate central due to modification of the gpio
++ 	 * shared pins. Disable for now as Seagate Central
++	 * doesn't seem to use sdhci functionality
++	 */
++	printk (KERN_WARN "%s  NOTE : ENABLING SDHCI. THIS WILL DISABLE USB ON SEAGATE CENTRAL!!! \n", __FUNCTION__);
++	cns3xxx_sdhci_init();
++#endif
++        spi_register_board_info(cns3xxx_spi_devices,
++				ARRAY_SIZE(cns3xxx_spi_devices));
++
++	pm_power_off = cns3xxx_power_off;
++
++	cns3xxx_proc_dir = proc_mkdir("cns3xxx", NULL);
++#ifdef CONFIG_DEBUG_FS 
++	cns3xxx_debugfs_init();
++#endif /* CONFIG_DEBUG_FS */
++
++#ifdef CONFIG_CNS3XXX_FAKE_SGNOTIFY_NODE
++	cns3xxx_fake_sgnotify_init();
++#endif
++	
++}
++
++static struct map_desc cns3420_io_desc[] __initdata = {
++	{
++		.virtual	= CNS3XXX_UART0_BASE_VIRT,
++		.pfn		= __phys_to_pfn(CNS3XXX_UART0_BASE),
++		.length         = PAGE_SIZE,
++		.type		= MT_DEVICE,
++	},
++};
++
++
++static void __init cns3420_map_io(void)
++{
++	cns3xxx_map_io();
++	iotable_init(cns3420_io_desc, ARRAY_SIZE(cns3420_io_desc));
++
++	cns3420_early_serial_setup();
++}
++
++MACHINE_START(CNS3420VB, "Seagate CNS3420 NAS")
++	.smp		= smp_ops(cns3xxx_smp_ops),
++	.atag_offset	= 0x100,
++	.map_io		= cns3420_map_io,
++	.init_irq	= cns3xxx_init_irq,
++	.init_time	= cns3xxx_timer_init,
++	.init_machine	= cns3420_init,
++	.init_late      = cns3xxx_pcie_init_late,
++	.restart	= cns3xxx_restart,
++MACHINE_END
+diff --git a/arch/arm/mach-cns3xxx/seagate_button.c b/arch/arm/mach-cns3xxx/seagate_button.c
+new file mode 100644
+index 000000000..a3f151fe8
+--- /dev/null
++++ b/arch/arm/mach-cns3xxx/seagate_button.c
+@@ -0,0 +1,312 @@
++
++/*
++ * Module to handle the gpio buttons on the CNs3XXX boards.
++ *
++ * Author: Sreeju A Selvaraj <sselvaraj@mvista.com>
++ *
++ * 2011 (c) MontaVista Software, Inc. This file is licensed under
++ * the terms of the GNU General Public License version 2. This program
++ * is licensed "as is" without any warranty of any kind, whether express
++ * or implied.
++ */
++
++#include <linux/module.h>
++#include <linux/kernel.h>
++#include <linux/interrupt.h>
++#include <linux/irq.h>
++#include <linux/string.h>
++#include <linux/slab.h>
++#include <linux/delay.h>
++#include <linux/init.h>
++#include <linux/platform_data/cns3xxx.h>
++#include <linux/platform_data/gpio-cns3xxx.h>
++#include <linux/gpio.h>
++#include <linux/proc_fs.h>
++#include <asm/uaccess.h>
++#include <linux/timer.h>
++#include <linux/workqueue.h>
++#include <linux/mutex.h>
++#include <linux/poll.h>
++#include <linux/sched.h>
++#include <linux/miscdevice.h>
++
++#define __DEBUG__	1
++
++/* Define Maximum number of buttons*/
++#define BUTTONS_MAX	1
++
++/* Pin Description */
++#define FACTORY_DEFAULT		GPIOB(2)
++
++/* In ms */
++#define FACTORY_DEFAULT_BUTTON_HOLD_DURATION	10000
++
++/* In jiffies (HZ=>100, 10jiffies=>100ms)*/
++// #define SAMPLING_INTERVAL           (HZ / 10)
++#define SAMPLING_INTERVAL               HZ
++
++/* button events */
++#define EV_FACTORY_DEFAULT		4
++
++/* ioctl commands */
++#define BIOC_GET_EVENT			1
++
++struct button_control {
++	int timer_count;
++	int hold_timer_count;
++	bool processed;
++};
++
++struct button_data {
++	struct button_control control[BUTTONS_MAX];
++	struct timer_list timer;
++	struct work_struct work;
++};
++
++DEFINE_MUTEX(b_mutex);
++static DECLARE_WAIT_QUEUE_HEAD(b_wait);	/* Wait Queue */
++
++static struct gpio button_gpios[] = {
++	{FACTORY_DEFAULT, GPIOF_IN, "Factory default button"},
++};
++
++/* button hold duration */
++static int button_hold_time[BUTTONS_MAX] = {
++	FACTORY_DEFAULT_BUTTON_HOLD_DURATION,
++};
++
++/* button events */
++char b_events[BUTTONS_MAX][2] = {
++	{0, EV_FACTORY_DEFAULT},
++};
++
++/* button data */
++struct button_data *bdata;
++static int button_event;
++
++/*
++ * Open button device
++ */
++static int button_open(struct inode *inode, struct file *file)
++{
++	return 0;
++}
++
++/*
++ * Close button device
++ */
++static int button_release(struct inode *inode, struct file *file)
++{
++	return 0;
++}
++
++/*
++ * ioctls to get button events
++ */
++static long int button_ioctl(struct file *file,
++		      unsigned int cmd, unsigned long arg)
++{
++	int ret = 0;
++	void __user *argp = (void __user *)arg;
++
++	switch (cmd) {
++
++	case BIOC_GET_EVENT:
++		wait_event_interruptible(b_wait, button_event != 0);
++		mutex_lock(&b_mutex);
++		if (button_event) {
++		    ret = copy_to_user(argp, &button_event, sizeof(button_event));
++		    button_event = 0;
++		}
++		mutex_unlock(&b_mutex);
++		break;
++
++	default:
++		ret = -EIO;
++		break;
++	}
++
++	return ret;
++}
++
++static const struct file_operations button_fops = {
++	.owner = THIS_MODULE,
++	.open = button_open,
++	.unlocked_ioctl = button_ioctl,
++	.release = button_release,
++};
++
++static struct miscdevice my_button_dev = {
++	.minor = MISC_DYNAMIC_MINOR,
++	.name = "button",
++	.fops = &button_fops
++};
++
++/*
++ * Report the button event.
++ */
++static void report_gpio_button_event(int button, int status)
++{
++	mutex_lock(&b_mutex);
++	if (bdata->control[button].timer_count >=
++	    bdata->control[button].hold_timer_count) {
++
++		/* pressing for long duration */
++		bdata->control[button].processed = 1;
++
++		/* Set button event */	
++		button_event = b_events[button][1];
++#if __DEBUG__
++		printk(KERN_INFO "%s: Button press and hold\n",
++		       button_gpios[button].label);
++#endif
++		wake_up_interruptible(&b_wait);	
++
++	} else if ((bdata->control[button].timer_count >= 1) && (!status)) {
++
++
++		/* pressing for short duration */
++		bdata->control[button].processed = 1;
++#if __DEBUG__
++		printk(KERN_INFO "%s: Button press and release\n",
++		       button_gpios[button].label);
++#endif
++		// For Futer use.
++		//button_event = b_events[button][1];
++		//	wake_up_interruptible(&b_wait);
++	}
++	mutex_unlock(&b_mutex);
++}
++
++static void gpio_button_work_func(struct work_struct *work)
++{
++	int ret;
++	int irq, status, pressed = 0;
++
++	status = (gpio_get_value(button_gpios[0].gpio) ? 1 : 0);
++	if (status)
++		bdata->control[0].timer_count++;
++
++	if (!(bdata->control[0].processed))
++		report_gpio_button_event(0, status);
++
++	pressed |= status;
++	status = 0;
++
++	/* If any button, still remain pressed, continue the polling */
++	if (pressed) {
++	    	printk(KERN_INFO " Factory Default Button is pressed\n");
++		ret = mod_timer(&bdata->timer, jiffies + SAMPLING_INTERVAL);
++		if (ret)
++			printk(KERN_ERR "button_work: mod timer error\n");
++		/* re-enable irqs */
++	} else {
++		bdata->control[0].timer_count = 0;
++		bdata->control[0].processed = 0;
++		irq = gpio_to_irq(button_gpios[0].gpio);
++		printk(KERN_INFO " Factory Default Button is NOT pressed\n");
++		enable_irq(irq);
++	}
++}
++
++static void button_timer(struct timer_list *timer)
++{
++	/* schedule work */
++	schedule_work(&bdata->work);
++}
++
++static irqreturn_t button_gpio_intr_handler(int i, void *d)
++{
++	int irq;
++	int ret = 1;
++
++	ret = mod_timer(&bdata->timer, jiffies + SAMPLING_INTERVAL);
++	if (ret) {
++		printk(KERN_ERR "button_gpio_intr_handler: mod timer error\n");
++	} else {
++		/* disable the irqs */
++		irq = gpio_to_irq(button_gpios[0].gpio);
++		disable_irq_nosync(irq);
++	}
++
++	return IRQ_HANDLED;
++}
++
++static int button_gpio_init(void)
++{
++//	int button;
++        int ret;
++	
++	/* Enable GPIOA GPIOB 2 */
++	MISC_GPIOB_PIN_ENABLE_REG_VALUE &= ~(0x1 << 2);
++
++	bdata->control[0].timer_count = 0;
++	bdata->control[0].hold_timer_count =
++	    button_hold_time[0] /
++	    jiffies_to_msecs(SAMPLING_INTERVAL);
++	bdata->control[0].processed = 0;
++
++	/* Request GPIO */
++	if (gpio_request
++	    (button_gpios[0].gpio, button_gpios[0].label)) {
++		printk(KERN_ERR "gpio_request for %s failed\n",
++		       button_gpios[0].label);
++		return -1;
++	}
++	gpio_direction_input(button_gpios[0].gpio);
++	timer_setup(&bdata->timer, button_timer, 0);
++	INIT_WORK(&bdata->work, gpio_button_work_func);
++	ret = request_irq(gpio_to_irq(FACTORY_DEFAULT), button_gpio_intr_handler,
++			  IRQF_SHARED | IRQF_TRIGGER_RISING, "factory default",
++			  my_button_dev.this_device);
++	return 0;
++}
++
++static int __init button_init(void)
++{
++	int result;
++
++	/* Registering device */
++	result = misc_register(&my_button_dev);
++
++	if (result < 0) {
++		printk(KERN_ERR "button: cannot register as misc\n");
++		return result;
++	}
++
++	/* allocate button  data */
++	bdata = kzalloc(sizeof(struct button_data), GFP_KERNEL);
++
++	if (!bdata) {
++		printk(KERN_ERR "bdata allocation failed...\r\n");
++		goto fail;
++	}
++
++	if (button_gpio_init()) {
++		kfree(bdata);
++		goto fail;
++	}
++
++	return 0;
++
++fail:
++	return -1;
++}
++
++static void __exit button_exit(void)
++{
++	del_timer_sync(&bdata->timer);
++	cancel_work_sync(&bdata->work);
++	kfree(bdata);
++
++	free_irq(gpio_to_irq(button_gpios[0].gpio), button_gpios);
++	gpio_free(button_gpios[0].gpio);
++	misc_deregister(&my_button_dev);
++}
++
++late_initcall(button_init);
++module_exit(button_exit);
++
++MODULE_AUTHOR("Sreeju Selvaraj <sselvaraj@mvista.com>");
++MODULE_DESCRIPTION("GPIO-Button driver");
++MODULE_LICENSE("GPL");

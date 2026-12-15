@@ -1,0 +1,34 @@
+# OpenWrt packages for Seagate Central firmware (one per line).
+# Applied by scripts/build.sh as CONFIG_PACKAGE_<name>=y seed lines.
+# Keep the set light: ARMv6 dual-core, 256-512 MB RAM.
+
+# --- Core / admin ---
+luci
+luci-ssl
+luci-app-firewall
+luci-mod-status
+dropbear
+
+# --- File sharing ---
+samba4-server
+avahi-daemon
+avahi-autoipd
+avahi-utils
+usbutils
+
+# --- Backup ---
+rsync
+block-mount
+kmod-usb-storage
+kmod-usb-storage-uas
+kmod-fs-ext4
+kmod-fs-vfat
+kmod-fs-ntfs3
+kmod-fs-exfat
+
+# --- Monitoring / tools ---
+smartmontools
+hdparm
+usb-modeswitch
+wireless-tools
+curl

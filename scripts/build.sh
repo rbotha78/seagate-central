@@ -1,0 +1,171 @@
+#!/usr/bin/env bash
+#
+# scripts/build.sh — Reproducible OpenWrt build for the Seagate Central NAS
+# (Cavium ECONA CNS3420 SoC, dual-core ARM1176/ARMv6K SMP).
+#
+# Layers the device overlay (target profile, kernel patches, kernel-config
+# fragment, base files) onto a pinned OpenWrt clone, seeds .config, and
+# builds. Idempotent: re-running re-syncs the overlay and rebuilds.
+#
+set -euo pipefail
+
+OPENWRT_REF="v25.12.6"
+JOBS="$(nproc 2>/dev/null || echo 4)"
+DO_BUILD=1
+CLEAN=0
+KEEP_CONFIG=0
+
+usage() {
+  cat <<'EOF'
+scripts/build.sh — Reproducible OpenWrt build for the Seagate Central NAS.
+
+Usage: scripts/build.sh [options]
+
+Options:
+  --openwrt-ref REF   OpenWrt git ref to clone (default: v25.12.6).
+                      Only affects a fresh clone.
+  -j, --jobs N        Parallel build jobs (default: nproc).
+  --no-build          Set up the tree only; skip the full build.
+  --clean             Remove build artifacts and .config before building.
+  --keep-config       Preserve an existing .config (don't re-seed).
+  -h, --help          Show this help and exit.
+EOF
+}
+
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --openwrt-ref) OPENWRT_REF="${2:?--openwrt-ref needs a value}"; shift 2 ;;
+    -j|--jobs)     JOBS="${2:?--jobs needs a value}"; shift 2 ;;
+    --no-build)    DO_BUILD=0; shift ;;
+    --clean)       CLEAN=1; shift ;;
+    --keep-config) KEEP_CONFIG=1; shift ;;
+    -h|--help)     usage; exit 0 ;;
+    *) echo "build.sh: unknown option '$1'" >&2; usage >&2; exit 1 ;;
+  esac
+done
+
+REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+OPENWRT_DIR="$REPO_ROOT/build/openwrt"
+
+log() { printf '==> %s\n' "$*"; }
+
+# --- Preflight ----------------------------------------------------------------
+command -v git  >/dev/null 2>&1 || { echo "build.sh: 'git' is required" >&2; exit 1; }
+command -v make >/dev/null 2>&1 || { echo "build.sh: 'make' is required" >&2; exit 1; }
+
+required=(
+  "openwrt/config/kernel-cns3xxx.cfg"
+  "openwrt/config/packages.txt"
+  "openwrt/patches/kernel/100-mach-cns3xxx.patch"
+  "openwrt/patches/kernel/110-arm-core-cns3xxx.patch"
+  "openwrt/patches/kernel/120-cns3xxx-drivers.patch"
+  "openwrt/overlay/target/linux/generic/Makefile"
+  "openwrt/overlay/target/linux/generic/generic/target.mk"
+  "openwrt/overlay/target/linux/generic/image/Makefile"
+  "openwrt/overlay/target/linux/generic/image/seagate-central.mk"
+  "openwrt/files/etc/uci-defaults/10-seagate-central"
+)
+for f in "${required[@]}"; do
+  [[ -e "$REPO_ROOT/$f" ]] || { echo "build.sh: missing required file: $f" >&2; exit 1; }
+done
+
+# --- 1. OpenWrt clone ----------------------------------------------------------
+if [[ ! -d "$OPENWRT_DIR/.git" ]]; then
+  log "Cloning OpenWrt $OPENWRT_REF into build/openwrt ..."
+  mkdir -p "$(dirname "$OPENWRT_DIR")"
+  git clone --depth 1 --branch "$OPENWRT_REF" \
+    https://git.openwrt.org/openwrt/openwrt.git "$OPENWRT_DIR"
+else
+  log "OpenWrt clone present: $(git -C "$OPENWRT_DIR" describe --tags 2>/dev/null || echo '(unknown ref)')"
+fi
+
+# --- 2. Optional clean ---------------------------------------------------------
+if [[ $CLEAN -eq 1 ]]; then
+  log "Cleaning build artifacts (build_dir, staging_dir, bin, tmp, .config) ..."
+  rm -rf "$OPENWRT_DIR"/build_dir "$OPENWRT_DIR"/staging_dir \
+         "$OPENWRT_DIR"/bin "$OPENWRT_DIR"/tmp "$OPENWRT_DIR"/.config
+fi
+
+# --- 3. Feeds ------------------------------------------------------------------
+# feeds.conf drives `feeds update`; fall back to the shipped default on a fresh clone.
+[[ -f "$OPENWRT_DIR/feeds.conf" ]] || cp "$OPENWRT_DIR/feeds.conf.default" "$OPENWRT_DIR/feeds.conf"
+if [[ ! -d "$OPENWRT_DIR/feeds/luci" ]]; then
+  log "Updating + installing feeds (first run; requires network) ..."
+  ( cd "$OPENWRT_DIR" && ./scripts/feeds update -a && ./scripts/feeds install -a )
+else
+  log "Feeds present; re-syncing symlinks ..."
+  ( cd "$OPENWRT_DIR" && ./scripts/feeds install -a )
+fi
+
+# --- 3b. Exclude optional feed packages ----------------------------------------
+# weechat ships as multiple VARIANTs behind a virtual PROVIDES name; LuCI's
+# expansion of "+weechat" for luci-app-weechat emits a kconfig expression that
+# references the package itself (recursive dependency). Neither weechat nor its
+# LuCI app is needed for a headless NAS, so drop the installed feed symlinks
+# after install. Re-applied on every run, so it survives feed re-syncs.
+log "Excluding optional feed packages (weechat, luci-app-weechat) ..."
+rm -rf "$OPENWRT_DIR/package/feeds/packages/weechat" \
+       "$OPENWRT_DIR/package/feeds/luci/luci-app-weechat"
+
+# --- 4. Kernel config fragment -------------------------------------------------
+# env/kernel-config is appended to LINUX_KCONFIG_LIST (include/target.mk) and
+# merged last, so these symbols override the generic target defaults.
+log "Installing kernel config fragment -> env/kernel-config ..."
+mkdir -p "$OPENWRT_DIR/env"
+cp "$REPO_ROOT/openwrt/config/kernel-cns3xxx.cfg" "$OPENWRT_DIR/env/kernel-config"
+
+# --- 5. Target overlay ---------------------------------------------------------
+# Adds the top-level target Makefile, the "generic" subtarget, and the image
+# device profile on top of the upstream generic target.
+log "Layering target overlay -> target/linux/generic/ ..."
+cp -a "$REPO_ROOT/openwrt/overlay/target/linux/generic/." "$OPENWRT_DIR/target/linux/generic/"
+
+# --- 6. Kernel patches ---------------------------------------------------------
+# Board patches land in pending-6.12/ (applied after backport/hack/generic
+# patches by include/quilt.mk Kernel/Patch/Default). 940/950/960 sort after
+# the existing generic pending patches (which end at 920-).
+log "Installing kernel patches -> target/linux/generic/pending-6.12/ ..."
+patch_dest="$OPENWRT_DIR/target/linux/generic/pending-6.12"
+mkdir -p "$patch_dest"
+cp "$REPO_ROOT/openwrt/patches/kernel/100-mach-cns3xxx.patch"     "$patch_dest/940-mach-cns3xxx.patch"
+cp "$REPO_ROOT/openwrt/patches/kernel/110-arm-core-cns3xxx.patch" "$patch_dest/950-arm-core-cns3xxx.patch"
+cp "$REPO_ROOT/openwrt/patches/kernel/120-cns3xxx-drivers.patch"  "$patch_dest/960-cns3xxx-drivers.patch"
+
+# --- 7. Base files (rootfs) ----------------------------------------------------
+# The base-files package copies $(GENERIC_PLATFORM_DIR)/base-files/* into the
+# rootfs (package/base-files/Makefile Package/base-files/install).
+log "Merging base files -> target/linux/generic/base-files/ ..."
+mkdir -p "$OPENWRT_DIR/target/linux/generic/base-files"
+cp -a "$REPO_ROOT/openwrt/files/." "$OPENWRT_DIR/target/linux/generic/base-files/"
+
+# --- 8. Seed .config -----------------------------------------------------------
+if [[ $KEEP_CONFIG -eq 0 || ! -f "$OPENWRT_DIR/.config" ]]; then
+  log "Seeding .config (target + packages) ..."
+  {
+    echo "CONFIG_HAVE_DOT_CONFIG=y"
+    echo "CONFIG_TARGET_generic=y"
+    echo "CONFIG_TARGET_generic_generic=y"
+    while IFS= read -r line || [[ -n "$line" ]]; do
+      line="${line%%#*}"                          # strip comments
+      line="${line#"${line%%[![:space:]]*}"}"      # trim leading ws
+      line="${line%"${line##*[![:space:]]}"}"      # trim trailing ws
+      [[ -n "$line" ]] && echo "CONFIG_PACKAGE_${line}=y"
+    done < "$REPO_ROOT/openwrt/config/packages.txt"
+  } > "$OPENWRT_DIR/.config"
+else
+  log "Preserving existing .config (--keep-config)"
+fi
+
+# --- 9. defconfig + build ------------------------------------------------------
+log "Running make defconfig ..."
+( cd "$OPENWRT_DIR" && make defconfig )
+
+if [[ $DO_BUILD -eq 1 ]]; then
+  log "Building OpenWrt with $JOBS jobs (this takes a while) ..."
+  ( cd "$OPENWRT_DIR" && make -j"$JOBS" )
+  log "Build finished. Image output directory:"
+  ls -1 "$OPENWRT_DIR"/bin/targets/generic/generic/ 2>/dev/null || \
+    echo "  (no images yet — check the build log above)"
+else
+  log "Setup complete (--no-build). Tree is ready; run 'make' in build/openwrt to build."
+fi

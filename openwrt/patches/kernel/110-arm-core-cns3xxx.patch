@@ -1,0 +1,1119 @@
+diff --git a/arch/arm/Kconfig.debug b/arch/arm/Kconfig.debug
+index 7f47b4f33..65e2c845e 100644
+--- a/arch/arm/Kconfig.debug
++++ b/arch/arm/Kconfig.debug
+@@ -800,6 +800,14 @@ choice
+ 		  Please adjust DEBUG_UART_PHYS and DEBUG_UART_BASE configuration
+ 		  options based on your needs.
+ 
++	config DEBUG_CNS3XXX
++		bool "CNS3xxx"
++		depends on ARCH_CNS3XXX
++		select DEBUG_UART_8250
++		help
++		  Say Y here if you want the debug print routines to direct
++		  their output to the CNS3xxx onboard UART0.
++
+ 	config DEBUG_REALVIEW_STD_PORT
+ 		bool "RealView Default UART"
+ 		depends on ARCH_REALVIEW
+@@ -1541,6 +1549,7 @@ config DEBUG_UART_8250
+ 
+ config DEBUG_UART_PHYS
+ 	hex "Physical base address of debug UART"
++	default 0x78000000 if DEBUG_CNS3XXX
+ 	default 0x01c28000 if DEBUG_SUNXI_UART0
+ 	default 0x01c28400 if DEBUG_SUNXI_UART1
+ 	default 0x01d0c000 if DEBUG_DAVINCI_DA8XX_UART1
+@@ -1672,6 +1681,7 @@ config DEBUG_UART_PHYS
+ 
+ config DEBUG_UART_VIRT
+ 	hex "Virtual base address of debug UART"
++	default 0xff050000 if DEBUG_CNS3XXX
+ 	default 0xc881f000 if DEBUG_RV1108_UART2
+ 	default 0xc8821000 if DEBUG_RV1108_UART1
+ 	default 0xc8912000 if DEBUG_RV1108_UART0
+diff --git a/arch/arm/include/asm/elf.h b/arch/arm/include/asm/elf.h
+index 9f21e1703..5f33f2935 100644
+--- a/arch/arm/include/asm/elf.h
++++ b/arch/arm/include/asm/elf.h
+@@ -119,7 +119,7 @@ extern int arm_elf_read_implies_exec(int);
+ #define elf_read_implies_exec(ex,stk) arm_elf_read_implies_exec(stk)
+ 
+ #define CORE_DUMP_USE_REGSET
+-#define ELF_EXEC_PAGESIZE	4096
++#define ELF_EXEC_PAGESIZE	PAGE_SIZE
+ 
+ /* This is the base location for PIE (ET_DYN with INTERP) loads. */
+ #define ELF_ET_DYN_BASE		0x400000UL
+diff --git a/arch/arm/include/asm/fixmap.h b/arch/arm/include/asm/fixmap.h
+index 707068f85..f87a8c0aa 100644
+--- a/arch/arm/include/asm/fixmap.h
++++ b/arch/arm/include/asm/fixmap.h
+@@ -8,6 +8,7 @@
+ 
+ #include <linux/pgtable.h>
+ #include <asm/kmap_size.h>
++#include <linux/sizes.h>
+ 
+ enum fixed_addresses {
+ 	FIX_EARLYCON_MEM_BASE,
+@@ -27,7 +28,7 @@ enum fixed_addresses {
+ 	 * not to clash since early_ioremap() is only available before
+ 	 * paging_init(), and kmap() only after.
+ 	 */
+-#define NR_FIX_BTMAPS		32
++#define NR_FIX_BTMAPS		(SZ_128K / PAGE_SIZE)
+ #define FIX_BTMAPS_SLOTS	7
+ #define TOTAL_FIX_BTMAPS	(NR_FIX_BTMAPS * FIX_BTMAPS_SLOTS)
+ 
+diff --git a/arch/arm/include/asm/pgtable-2level-hwdef.h b/arch/arm/include/asm/pgtable-2level-hwdef.h
+index 556937e17..37503789c 100644
+--- a/arch/arm/include/asm/pgtable-2level-hwdef.h
++++ b/arch/arm/include/asm/pgtable-2level-hwdef.h
+@@ -66,7 +66,11 @@
+ /*
+  *   - extended small page/tiny page
+  */
++#ifdef CONFIG_ARM_64KB_MMU_PAGE_SIZE_SUPPORT
++#define PTE_EXT_XN		(_AT(pteval_t, 1) << 15)	/* v6 */
++#else
+ #define PTE_EXT_XN		(_AT(pteval_t, 1) << 0)		/* v6 */
++#endif
+ #define PTE_EXT_AP_MASK		(_AT(pteval_t, 3) << 4)
+ #define PTE_EXT_AP0		(_AT(pteval_t, 1) << 4)
+ #define PTE_EXT_AP1		(_AT(pteval_t, 2) << 4)
+@@ -74,7 +78,11 @@
+ #define PTE_EXT_AP_UNO_SRW	(PTE_EXT_AP0)
+ #define PTE_EXT_AP_URO_SRW	(PTE_EXT_AP1)
+ #define PTE_EXT_AP_URW_SRW	(PTE_EXT_AP1|PTE_EXT_AP0)
++#ifdef CONFIG_ARM_64KB_MMU_PAGE_SIZE_SUPPORT
++#define PTE_EXT_TEX(x)		(_AT(pteval_t, (x)) << 12)	/* Large Page */
++#else
+ #define PTE_EXT_TEX(x)		(_AT(pteval_t, (x)) << 6)	/* v5 */
++#endif
+ #define PTE_EXT_APX		(_AT(pteval_t, 1) << 9)		/* v6 */
+ #define PTE_EXT_COHERENT	(_AT(pteval_t, 1) << 9)		/* XScale3 */
+ #define PTE_EXT_SHARED		(_AT(pteval_t, 1) << 10)	/* v6 */
+diff --git a/arch/arm/include/asm/pgtable-2level.h b/arch/arm/include/asm/pgtable-2level.h
+index 6b5392e20..19f5049f7 100644
+--- a/arch/arm/include/asm/pgtable-2level.h
++++ b/arch/arm/include/asm/pgtable-2level.h
+@@ -71,6 +71,20 @@
+ #define PTRS_PER_PMD		1
+ #define PTRS_PER_PGD		2048
+ 
++/*
++ * Irrespective of the page size, the number of entries in the L2 page
++ * table remain the same and is set to 512 as indicated by PTS_PER_PTE.
++ * When the page size is set to 64K each unique page table entry has
++ * (64K / 4K) = 16 copies (PTE_STEP). This means there are only 
++ * (PTRS_PER_PTE / PTE_STEP) = (512 / 16) = 32 unique Page Table 
++ * Entries (PTRS_PER_PTE_REAL). This needs to be born in mind when
++ * walking a page table.
++ */
++#ifdef CONFIG_ARM_64KB_MMU_PAGE_SIZE_SUPPORT
++#define PTRS_PER_PTE_REAL       32
++#define PTE_STEP                16
++#endif
++
+ #define PTE_HWTABLE_PTRS	(PTRS_PER_PTE)
+ #define PTE_HWTABLE_OFF		(PTE_HWTABLE_PTRS * sizeof(pte_t))
+ #define PTE_HWTABLE_SIZE	(PTRS_PER_PTE * sizeof(u32))
+diff --git a/arch/arm/include/asm/pgtable.h b/arch/arm/include/asm/pgtable.h
+index be91e376d..24f9a4207 100644
+--- a/arch/arm/include/asm/pgtable.h
++++ b/arch/arm/include/asm/pgtable.h
+@@ -67,7 +67,11 @@ extern void __pgd_error(const char *file, int line, pgd_t);
+  * mapping to be mapped at.  This is particularly important for
+  * non-high vector CPUs.
+  */
++#ifdef CONFIG_ARM_64KB_MMU_PAGE_SIZE_SUPPORT
++#define FIRST_USER_ADDRESS      PAGE_SIZE
++#else
+ #define FIRST_USER_ADDRESS	(PAGE_SIZE * 2)
++#endif /* CONFIG_ARM_64KB_MMU_PAGE_SIZE_SUPPORT */
+ 
+ /*
+  * Use TASK_SIZE as the ceiling argument for free_pgtables() and
+@@ -165,6 +169,16 @@ static inline pte_t *pmd_page_vaddr(pmd_t pmd)
+ 
+ #define pmd_page(pmd)		pfn_to_page(__phys_to_pfn(pmd_val(pmd) & PHYS_MASK))
+ 
++#ifdef CONFIG_ARM_64KB_MMU_PAGE_SIZE_SUPPORT
++#define pte_index(addr)         (((addr) >> PAGE_SHIFT) & \
++				 (PTRS_PER_PTE_REAL - 1))
++#define pte_offset_kernel(dir, addr)    (pmd_page_vaddr(*(dir)) + \
++					 pte_index(addr) * PTE_STEP)
++#define pte_offset_map(pmd, addr)       (pmd_page_vaddr(*(pmd)) +	\
++					 pte_index(addr) * PTE_STEP)
++#define pte_unmap(pte)                   do { } while (0)
++#endif /* CONFIG_ARM_64KB_MMU_PAGE_SIZE_SUPPORT */
++
+ #define pte_pfn(pte)		((pte_val(pte) & PHYS_MASK) >> PAGE_SHIFT)
+ #define pfn_pte(pfn,prot)	__pte(__pfn_to_phys(pfn) | pgprot_val(prot))
+ 
+diff --git a/arch/arm/include/asm/shmparam.h b/arch/arm/include/asm/shmparam.h
+index 367a9dac6..58752d958 100644
+--- a/arch/arm/include/asm/shmparam.h
++++ b/arch/arm/include/asm/shmparam.h
+@@ -7,7 +7,11 @@
+  * or page size, whichever is greater since the cache aliases
+  * every size/ways bytes.
+  */
++#ifdef CONFIG_ARM_64KB_MMU_PAGE_SIZE_SUPPORT
++#define SHMLBA  (PAGE_SIZE)
++#else
+ #define	SHMLBA	(4 * PAGE_SIZE)		 /* attach addr a multiple of this */
++#endif
+ 
+ /*
+  * Enforce SHMLBA in shmat
+diff --git a/arch/arm/include/asm/thread_info.h b/arch/arm/include/asm/thread_info.h
+index 943ffcf06..cb192b06c 100644
+--- a/arch/arm/include/asm/thread_info.h
++++ b/arch/arm/include/asm/thread_info.h
+@@ -13,6 +13,9 @@
+ #include <asm/fpstate.h>
+ #include <asm/page.h>
+ 
++#ifdef CONFIG_ARM_64KB_MMU_PAGE_SIZE_SUPPORT
++#define THREAD_SIZE_ORDER       0
++#else
+ #ifdef CONFIG_KASAN
+ /*
+  * KASan uses a lot of extra stack space so the thread size order needs to
+@@ -22,6 +25,7 @@
+ #else
+ #define THREAD_SIZE_ORDER	1
+ #endif
++#endif /* CONFIG_ARM_64KB_MMU_PAGE_SIZE_SUPPORT */
+ #define THREAD_SIZE		(PAGE_SIZE << THREAD_SIZE_ORDER)
+ #define THREAD_START_SP		(THREAD_SIZE - 8)
+ 
+diff --git a/arch/arm/include/uapi/asm/setup.h b/arch/arm/include/uapi/asm/setup.h
+index 8e50e034f..184d49139 100644
+--- a/arch/arm/include/uapi/asm/setup.h
++++ b/arch/arm/include/uapi/asm/setup.h
+@@ -124,7 +124,7 @@ struct tag_videolfb {
+ #define ATAG_CMDLINE	0x54410009
+ 
+ struct tag_cmdline {
+-	char	cmdline[1];	/* this is the minimum size */
++	char	cmdline[COMMAND_LINE_SIZE];
+ };
+ 
+ /* acorn RiscPC specific information */
+diff --git a/arch/arm/kernel/entry-common.S b/arch/arm/kernel/entry-common.S
+index f379c852d..f9e5c9f82 100644
+--- a/arch/arm/kernel/entry-common.S
++++ b/arch/arm/kernel/entry-common.S
+@@ -411,8 +411,19 @@ ENDPROC(sys_fstatfs64_wrapper)
+  * offset, we return EINVAL.
+  */
+ sys_mmap2:
++#ifdef CONFIG_ARM_64KB_MMU_PAGE_SIZE_SUPPORT
++#define PGOFF_SHIFT (PAGE_SHIFT - 12)
++#define PGOFF_MASK  ((1 << PGOFF_SHIFT) - 1)	
++	        tst     r5, #PGOFF_MASK
++	        moveq   r5, r5, lsr #PGOFF_SHIFT
++	        streq   r5, [sp, #4]
++	        beq     sys_mmap_pgoff
++	        mov     r0, #-EINVAL
++	        ret     lr
++#else	
+ 		str	r5, [sp, #4]
+ 		b	sys_mmap_pgoff
++#endif
+ ENDPROC(sys_mmap2)
+ 
+ #ifdef CONFIG_OABI_COMPAT
+diff --git a/arch/arm/kernel/setup.c b/arch/arm/kernel/setup.c
+index e6a857bf0..a514a4603 100644
+--- a/arch/arm/kernel/setup.c
++++ b/arch/arm/kernel/setup.c
+@@ -836,6 +836,31 @@ static int __init early_mem(char *p)
+ 	 * size.
+ 	 */
+ 	if (usermem == 0) {
++#ifdef CONFIG_MACH_SEAGATE_CENTRAL
++		start = memblock_start_of_DRAM();
++		size = memblock_end_of_DRAM() - start;
++		pr_info ("Seagate Central: Bootloader detected DRAM start 0x%llx size 0x%llx \n",
++			 start, size);
++		size = memparse(p, &endp);
++		if (start == 0x20000000 && size == 0x10000000) {
++			/*
++			 * The default Seagate Central u-boot bootloader inserts
++			 * "mem=256M" into the Linux command line even though there is
++			 * usually 512MB of RAM actually available. Modifying the
++			 * "bootargs" value in Seagate u-boot makes no difference.
++			 * Therefore, if "mem=256M" has been specified then we ignore
++			 * this parameter in order to force the system to use *all*
++			 * the detected memory.
++			 * The proper solution for this issue would be to replace
++			 * u-boot to stop the forced insertion of the "mem=256M"
++			 * parameter this can be dangerous and difficult, hence this
++			 * ugly workaround.
++			 */
++			pr_info ("Seagate Central: Ignoring command line mem=256M argument\n");
++			pr_info ("Seagate Central: Specify mem=257M to force 256MB RAM on this platform.\n");
++			return 0;
++		}
++#endif
+ 		usermem = 1;
+ 		memblock_remove(memblock_start_of_DRAM(),
+ 			memblock_end_of_DRAM() - memblock_start_of_DRAM());
+@@ -843,6 +868,19 @@ static int __init early_mem(char *p)
+ 
+ 	start = PHYS_OFFSET;
+ 	size  = memparse(p, &endp);
++
++#ifdef CONFIG_MACH_SEAGATE_CENTRAL
++	if (size == 0x10100000) {
++		/*
++		 * If the special Linux command line value "mem=257M" is specified
++		 * then we set the system memory to 256M.
++		 */
++		pr_info ("Seagate Central: Special command line argument mem=257M used\n");
++		pr_info ("Seagate Central: Setting system RAM size to 256M\n");
++		size = 0x10000000;
++	}
++#endif
++	
+ 	if (*endp == '@')
+ 		start = memparse(endp + 1, NULL);
+ 
+diff --git a/arch/arm/kernel/traps.c b/arch/arm/kernel/traps.c
+index 6ea645939..805384ed8 100644
+--- a/arch/arm/kernel/traps.c
++++ b/arch/arm/kernel/traps.c
+@@ -891,7 +891,11 @@ void __init early_trap_init(void *vectors_base)
+ 
+ 	kuser_init(vectors_base);
+ 
++#ifdef CONFIG_ARM_64KB_MMU_PAGE_SIZE_SUPPORT
++	flush_vectors(vectors_base, 0, PAGE_SIZE);
++#else
+ 	flush_vectors(vectors_base, 0, PAGE_SIZE * 2);
++#endif
+ }
+ #else /* ifndef CONFIG_CPU_V7M */
+ void __init early_trap_init(void *vectors_base)
+diff --git a/arch/arm/lib/copy_page.S b/arch/arm/lib/copy_page.S
+index 5db1a8ee3..3aa85b259 100644
+--- a/arch/arm/lib/copy_page.S
++++ b/arch/arm/lib/copy_page.S
+@@ -25,7 +25,7 @@ ENTRY(copy_page)
+ 		stmfd	sp!, {r4, lr}			@	2
+ 	PLD(	pld	[r1, #0]		)
+ 	PLD(	pld	[r1, #L1_CACHE_BYTES]		)
+-		mov	r2, #COPY_COUNT			@	1
++		ldr	r2, =COPY_COUNT			@	1
+ 		ldmia	r1!, {r3, r4, ip, lr}		@	4+1
+ 1:	PLD(	pld	[r1, #2 * L1_CACHE_BYTES])
+ 	PLD(	pld	[r1, #3 * L1_CACHE_BYTES])
+diff --git a/arch/arm/mm/Kconfig b/arch/arm/mm/Kconfig
+index 2b6f50dd5..f500ea08e 100644
+--- a/arch/arm/mm/Kconfig
++++ b/arch/arm/mm/Kconfig
+@@ -938,6 +938,17 @@ config VDSO
+ 	  take advantage of this.
+ 
+ 
++config DMA_CACHE_FIQ_BROADCAST
++        bool "Enable fiq broadcast DMA cache maintenance"
++	depends on CPU_V6K && SMP
++	select FIQ
++	help
++	  The Snoop Control Unit on ARM11MPCore does not detect the
++	  cache maintenance operations and the dma_{map,unmap}_area()
++	  functions may leave stale cache entries on other CPUs. By
++	  enabling this option, fiq broadcast in the ARMv6
++	  DMA cache maintenance functions is performed.
++	  
+ config OUTER_CACHE
+ 	bool
+ 
+@@ -985,6 +996,17 @@ config MIGHT_HAVE_CACHE_L2X0
+ 	  instead of this option, thus preventing the user from
+ 	  inadvertently configuring a broken kernel.
+ 
++config ARM_64KB_MMU_PAGE_SIZE_SUPPORT
++	bool "64KB MMU page size support"
++	select PAGE_SIZE_64KB
++	help
++	  The kernel and page-table will use large 64KB pages.
++	  Note that this feature enables support for large storage volumes
++	  at the expense of higher memory fragmentation by enabling the
++	  use of up to 64KB block sizes.
++	  This is commonly required to access file systems used by
++	  commercial NAS devices.
++
+ config CACHE_L2X0
+ 	bool "Enable the L2x0 outer cache controller" if MIGHT_HAVE_CACHE_L2X0
+ 	default MIGHT_HAVE_CACHE_L2X0
+diff --git a/arch/arm/mm/copypage-v6.c b/arch/arm/mm/copypage-v6.c
+index a1a71f36d..2b45aa024 100644
+--- a/arch/arm/mm/copypage-v6.c
++++ b/arch/arm/mm/copypage-v6.c
+@@ -17,10 +17,6 @@
+ 
+ #include "mm.h"
+ 
+-#if SHMLBA > 16384
+-#error FIX ME
+-#endif
+-
+ static DEFINE_RAW_SPINLOCK(v6_lock);
+ 
+ /*
+diff --git a/arch/arm/mm/dma.h b/arch/arm/mm/dma.h
+index aaef64b7f..bd0013454 100644
+--- a/arch/arm/mm/dma.h
++++ b/arch/arm/mm/dma.h
+@@ -5,8 +5,13 @@
+ #include <asm/glue-cache.h>
+ 
+ #ifndef MULTI_CACHE
++#ifndef CONFIG_DMA_CACHE_FIQ_BROADCAST
+ #define dmac_map_area			__glue(_CACHE,_dma_map_area)
+ #define dmac_unmap_area 		__glue(_CACHE,_dma_unmap_area)
++#else
++#define dmac_map_area                   __glue(fiq,_dma_map_area)
++#define dmac_unmap_area                 __glue(fiq,_dma_unmap_area)
++#endif
+ 
+ /*
+  * These are private to the dma-mapping API.  Do not use directly.
+diff --git a/arch/arm/mm/dump.c b/arch/arm/mm/dump.c
+index cd032522d..1f8bc542e 100644
+--- a/arch/arm/mm/dump.c
++++ b/arch/arm/mm/dump.c
+@@ -313,8 +313,11 @@ static void walk_pte(struct pg_state *st, pmd_t *pmd, unsigned long start,
+ 	pte_t *pte = pte_offset_kernel(pmd, 0);
+ 	unsigned long addr;
+ 	unsigned i;
+-
++#ifdef CONFIG_ARM_64KB_MMU_PAGE_SIZE_SUPPORT
++	for (i = 0; i < PTRS_PER_PTE_REAL; i++, pte += PTE_STEP) {
++#else
+ 	for (i = 0; i < PTRS_PER_PTE; i++, pte++) {
++#endif
+ 		addr = start + i * PAGE_SIZE;
+ 		note_page(st, addr, 5, pte_val(*pte), domain);
+ 	}
+diff --git a/arch/arm/mm/fault.c b/arch/arm/mm/fault.c
+index 288c9729f..7bff6c0ed 100644
+--- a/arch/arm/mm/fault.c
++++ b/arch/arm/mm/fault.c
+@@ -34,6 +34,19 @@ bool copy_from_kernel_nofault_allowed(const void *unsafe_src, size_t size)
+ 	return addr >= TASK_SIZE && ULONG_MAX - addr >= size;
+ }
+ 
++#ifdef CONFIG_ARM_64KB_MMU_PAGE_SIZE_SUPPORT
++static long long get_large_pte_hw_val(pte_t *pte)
++{
++    unsigned long pte_ptr = (unsigned long)pte;
++    unsigned long tmp = pte_ptr;
++
++    pte_ptr += (PTE_HWTABLE_PTRS * sizeof(void *));
++    pte_ptr &= ~0x7FC;
++    tmp &= 0x7FC & (~(((PAGE_SHIFT - 12) - 1) << 7));
++    pte_ptr += (tmp << (PAGE_SHIFT - 12));
++    return (long long)pte_val(*(pte_t *)pte_ptr);
++}
++#endif
+ /*
+  * This is useful to dump out the page tables associated with
+  * 'addr' in mm 'mm'.
+@@ -97,9 +110,14 @@ void show_pte(const char *lvl, struct mm_struct *mm, unsigned long addr)
+ 
+ 		pr_cont(", *pte=%08llx", (long long)pte_val(*pte));
+ #ifndef CONFIG_ARM_LPAE
++#ifdef CONFIG_ARM_64KB_MMU_PAGE_SIZE_SUPPORT
++		pr_cont(", *ppte=%08llx", get_large_pte_hw_val(pte));
++		
++#else
+ 		pr_cont(", *ppte=%08llx",
+ 		       (long long)pte_val(pte[PTE_HWTABLE_PTRS]));
+-#endif
++#endif /* CONFIG_ARM_64KB_MMU_PAGE_SIZE_SUPPORT */
++#endif /* CONFIG_ARM_LPAE */
+ 		pte_unmap(pte);
+ 	} while(0);
+ 
+diff --git a/arch/arm/mm/flush.c b/arch/arm/mm/flush.c
+index 0749cf8a6..b379c4f12 100644
+--- a/arch/arm/mm/flush.c
++++ b/arch/arm/mm/flush.c
+@@ -334,6 +334,7 @@ void __sync_icache_dcache(pte_t pteval)
+ void flush_dcache_folio(struct folio *folio)
+ {
+ 	struct address_space *mapping;
++	bool skip_broadcast = true;
+ 
+ 	/*
+ 	 * The zero page is never written to, so never has any dirty
+@@ -350,7 +351,11 @@ void flush_dcache_folio(struct folio *folio)
+ 
+ 	mapping = folio_flush_mapping(folio);
+ 
+-	if (!cache_ops_need_broadcast() &&
++#ifndef CONFIG_DMA_CACHE_FIQ_BROADCAST
++	skip_broadcast = !cache_ops_need_broadcast();
++#endif
++
++	if (skip_broadcast &&
+ 	    mapping && !folio_mapped(folio))
+ 		clear_bit(PG_dcache_clean, &folio->flags);
+ 	else {
+diff --git a/arch/arm/mm/mmu.c b/arch/arm/mm/mmu.c
+index f5b7a16c5..aec1090ae 100644
+--- a/arch/arm/mm/mmu.c
++++ b/arch/arm/mm/mmu.c
+@@ -359,7 +359,11 @@ static pte_t bm_pte[PTRS_PER_PTE + PTE_HWTABLE_PTRS]
+ 
+ static pte_t * __init pte_offset_early_fixmap(pmd_t *dir, unsigned long addr)
+ {
++#ifdef CONFIG_ARM_64KB_MMU_PAGE_SIZE_SUPPORT
++	return &bm_pte[pte_index(addr) * PTE_STEP];
++#else
+ 	return &bm_pte[pte_index(addr)];
++#endif
+ }
+ 
+ static pte_t *pte_offset_late_fixmap(pmd_t *dir, unsigned long addr)
+@@ -750,7 +754,9 @@ static pte_t * __init arm_pte_alloc(pmd_t *pmd, unsigned long addr,
+ 				void *(*alloc)(unsigned long sz))
+ {
+ 	if (pmd_none(*pmd)) {
+-		pte_t *pte = alloc(PTE_HWTABLE_OFF + PTE_HWTABLE_SIZE);
++	        pte_t *pte = alloc(round_up(PTE_HWTABLE_OFF +
++					    PTE_HWTABLE_SIZE,
++					    PAGE_SIZE));
+ 		__pmd_populate(pmd, __pa(pte), prot);
+ 	}
+ 	BUG_ON(pmd_bad(*pmd));
+@@ -774,7 +780,11 @@ static void __init alloc_init_pte(pmd_t *pmd, unsigned long addr,
+ 		set_pte_ext(pte, pfn_pte(pfn, __pgprot(type->prot_pte)),
+ 			    ng ? PTE_EXT_NG : 0);
+ 		pfn++;
++#ifdef CONFIG_ARM_64KB_MMU_PAGE_SIZE_SUPPORT
++	} while (pte += PTE_STEP, addr += PAGE_SIZE, addr != end);
++#else
+ 	} while (pte++, addr += PAGE_SIZE, addr != end);
++#endif
+ }
+ 
+ static void __init __map_init_section(pmd_t *pmd, unsigned long addr,
+@@ -1383,7 +1393,16 @@ static void __init devicemaps_init(const struct machine_desc *mdesc)
+ 	/*
+ 	 * Allocate the vector page early.
+ 	 */
++#ifdef CONFIG_ARM_64KB_MMU_PAGE_SIZE_SUPPORT
++        /*
++	 * With large page support, the pages are at least 8K, so
++	 * there is enough space in one page for the stubs that are
++	 * copied at 4K offset.
++	 */
++	vectors = early_alloc(PAGE_SIZE);
++#else
+ 	vectors = early_alloc(PAGE_SIZE * 2);
++#endif
+ 
+ 	early_trap_init(vectors);
+ 
+@@ -1441,13 +1460,22 @@ static void __init devicemaps_init(const struct machine_desc *mdesc)
+ 		map.type = MT_LOW_VECTORS;
+ 		create_mapping(&map);
+ 	}
+-
++	
++	/*
++	 * With large page support, the pages are at least 8K, so this
++	 * hardware page was already mapped. Actually the hardcoded
++	 * 4KB offset cause trouble with the virtual address passed
++	 * to create_mapping: the address is no more aligned to a
++	 * page.
++	 */
++#ifndef CONFIG_ARM_64KB_MMU_PAGE_SIZE_SUPPORT
+ 	/* Now create a kernel read-only mapping */
+ 	map.pfn += 1;
+ 	map.virtual = 0xffff0000 + PAGE_SIZE;
+ 	map.length = PAGE_SIZE;
+ 	map.type = MT_LOW_VECTORS;
+ 	create_mapping(&map);
++#endif
+ 
+ 	/*
+ 	 * Ask the machine support to map in the statically mapped devices.
+diff --git a/arch/arm/mm/pgd.c b/arch/arm/mm/pgd.c
+index f8e9bc58a..d51b1e244 100644
+--- a/arch/arm/mm/pgd.c
++++ b/arch/arm/mm/pgd.c
+@@ -119,7 +119,9 @@ pgd_t *pgd_alloc(struct mm_struct *mm)
+ 		init_pmd = pmd_offset(init_pud, 0);
+ 		init_pte = pte_offset_map(init_pmd, 0);
+ 		set_pte_ext(new_pte + 0, init_pte[0], 0);
++#ifndef CONFIG_ARM_64KB_MMU_PAGE_SIZE_SUPPORT		
+ 		set_pte_ext(new_pte + 1, init_pte[1], 0);
++#endif
+ 		pte_unmap(init_pte);
+ 		pte_unmap(new_pte);
+ 	}
+diff --git a/arch/arm/mm/proc-macros.S b/arch/arm/mm/proc-macros.S
+index e388c4cc0..dd2010b65 100644
+--- a/arch/arm/mm/proc-macros.S
++++ b/arch/arm/mm/proc-macros.S
+@@ -155,8 +155,16 @@
+ 
+ 	bic	r3, r1, #0x000003fc
+ 	bic	r3, r3, #PTE_TYPE_MASK
++#ifdef CONFIG_ARM_64KB_MMU_PAGE_SIZE_SUPPORT
++	bic     r3, r3, #0x00000F000
++#endif
+ 	orr	r3, r3, r2
+-	orr	r3, r3, #PTE_EXT_AP0 | 2
++#ifdef CONFIG_ARM_64KB_MMU_PAGE_SIZE_SUPPORT
++	orr     r3, r3, #PTE_EXT_AP0 | PTE_TYPE_LARGE
++#else
++	orr     r3, r3, #PTE_EXT_AP0 | PTE_TYPE_SMALL
++#endif
++
+ 
+ 	adr	ip, \pfx\()_mt_table
+ 	and	r2, r1, #L_PTE_MT_MASK
+@@ -184,8 +192,28 @@
+ 	tstne	r1, #L_PTE_NONE
+ 	movne	r3, #0
+ 
++#ifdef CONFIG_ARM_64KB_MMU_PAGE_SIZE_SUPPORT
++
++	/* Bits 6, 7, 8 SBZ */
++	bic     r3, r3, #0x000001c0
++
++	/*	
++         * Repeat the hw entry 16 times in case of 64k page
++         * This is a requirement from the hw ;
++         * linux ptes need not be repeated.
++        */
++	mov     r1, #16
++.Lrpt_for_hw:
++	str     r3, [r0]
++	mcr     p15, 0, r0, c7, c10, 1          @ flush_pte
++	add     r0, r0, #4
++	subs    r1, r1, #1
++	bne     .Lrpt_for_hw
++
++#else /* CONFIG_ARM_64KB_MMU_PAGE_SIZE_SUPPORT */
+ 	str	r3, [r0]
+ 	mcr	p15, 0, r0, c7, c10, 1		@ flush_pte
++#endif /* CONFIG_ARM_64KB_MMU_PAGE_SIZE_SUPPORT */
+ 	.endm
+ 
+ 
+diff --git a/arch/arm/mm/proc-v6.S b/arch/arm/mm/proc-v6.S
+index 90a01f595..7098bbc49 100644
+--- a/arch/arm/mm/proc-v6.S
++++ b/arch/arm/mm/proc-v6.S
+@@ -102,21 +102,31 @@ SYM_FUNC_END(cpu_v6_dcache_clean_area)
+  */
+ SYM_TYPED_FUNC_START(cpu_v6_switch_mm)
+ #ifdef CONFIG_MMU
+-	mov	r2, #0
+ 	mmid	r1, r1				@ get mm->context.id
+-	ALT_SMP(orr	r0, r0, #TTB_FLAGS_SMP)
+-	ALT_UP(orr	r0, r0, #TTB_FLAGS_UP)
+-	mcr	p15, 0, r2, c7, c5, 6		@ flush BTAC/BTB
+-	mcr	p15, 0, r2, c7, c10, 4		@ drain write buffer
+-	mcr	p15, 0, r0, c2, c0, 0		@ set TTB 0
+ #ifdef CONFIG_PID_IN_CONTEXTIDR
+ 	mrc	p15, 0, r2, c13, c0, 1		@ read current context ID
+ 	bic	r2, r2, #0xff			@ extract the PID
+ 	and	r1, r1, #0xff
+ 	orr	r1, r1, r2			@ insert into new context ID
+ #endif
++	mov	r2, #0
++	ALT_SMP(orr	r0, r0, #TTB_FLAGS_SMP)
++	ALT_UP(orr	r0, r0, #TTB_FLAGS_UP)
++	mcr	p15, 0, r2, c7, c5, 6		@ flush BTAC/BTB
++#ifdef CONFIG_ARM_64KB_MMU_PAGE_SIZE_SUPPORT	
++	mcr     p15, 0, r2, c7, c10, 4          @ dsb
++	mcr     p15, 0, r2, c13, c0, 1          @ set reserved context ID
++	mcr     p15, 0, r2, c7, c5, 4           @ isb
++	mcr     p15, 0, r0, c2, c0, 0           @ set TTB 0
++	mcr     p15, 0, r2, c7, c5, 4           @ isb
++	mcr     p15, 0, r1, c13, c0, 1          @ set context ID
++	mcr     p15, 0, r2, c7, c5, 4           @ isb
++#else	
++	mcr	p15, 0, r2, c7, c10, 4		@ drain write buffer
++	mcr	p15, 0, r0, c2, c0, 0		@ set TTB 0
+ 	mcr	p15, 0, r1, c13, c0, 1		@ set context ID
+-#endif
++#endif	/* CONFIG_ARM_64KB_MMU_PAGE_SIZE_SUPPORT */
++#endif	/* CONFIG_MMU */
+ 	ret	lr
+ SYM_FUNC_END(cpu_v6_switch_mm)
+ 
+diff --git a/fs/proc/task_mmu.c b/fs/proc/task_mmu.c
+index cfcf0daa1..1ce01be1a 100644
+--- a/fs/proc/task_mmu.c
++++ b/fs/proc/task_mmu.c
+@@ -912,7 +912,11 @@ static int smaps_pte_range(pmd_t *pmd, unsigned long addr, unsigned long end,
+ 		walk->action = ACTION_AGAIN;
+ 		return 0;
+ 	}
++#ifdef CONFIG_ARM_64KB_MMU_PAGE_SIZE_SUPPORT
++	for (; addr != end; pte += PTE_STEP, addr += PAGE_SIZE)
++#else
+ 	for (; addr != end; pte++, addr += PAGE_SIZE)
++#endif
+ 		smaps_pte_entry(pte, addr, walk);
+ 	pte_unmap_unlock(pte - 1, ptl);
+ out:
+@@ -1499,7 +1503,11 @@ static int clear_refs_pte_range(pmd_t *pmd, unsigned long addr,
+ 		walk->action = ACTION_AGAIN;
+ 		return 0;
+ 	}
++#ifdef CONFIG_ARM_64KB_MMU_PAGE_SIZE_SUPPORT
++	for (; addr != end; pte += PTE_STEP, addr += PAGE_SIZE) {
++#else
+ 	for (; addr != end; pte++, addr += PAGE_SIZE) {
++#endif
+ 		ptent = ptep_get(pte);
+ 
+ 		if (cp->type == CLEAR_REFS_SOFT_DIRTY) {
+@@ -1865,7 +1873,11 @@ static int pagemap_pmd_range(pmd_t *pmdp, unsigned long addr, unsigned long end,
+ 		walk->action = ACTION_AGAIN;
+ 		return err;
+ 	}
++#ifdef CONFIG_ARM_64KB_MMU_PAGE_SIZE_SUPPORT
++	for (; addr < end; pte += PTE_STEP, addr += PAGE_SIZE) {
++#else
+ 	for (; addr < end; pte++, addr += PAGE_SIZE) {
++#endif
+ 		pagemap_entry_t pme;
+ 
+ 		pme = pte_to_pagemap_entry(pm, vma, addr, ptep_get(pte));
+@@ -3080,8 +3092,11 @@ static int gather_pte_stats(pmd_t *pmd, unsigned long addr,
+ 		if (!page)
+ 			continue;
+ 		gather_stats(page, md, pte_dirty(ptent), 1);
+-
++#ifdef CONFIG_ARM_64KB_MMU_PAGE_SIZE_SUPPORT
++	} while (pte += PTE_STEP, addr += PAGE_SIZE, addr != end);
++#else
+ 	} while (pte++, addr += PAGE_SIZE, addr != end);
++#endif
+ 	pte_unmap_unlock(orig_pte, ptl);
+ 	cond_resched();
+ 	return 0;
+diff --git a/include/linux/pgtable.h b/include/linux/pgtable.h
+index d2ae79f7c..5f48bd759 100644
+--- a/include/linux/pgtable.h
++++ b/include/linux/pgtable.h
+@@ -64,10 +64,12 @@
+  * because in such cases PTRS_PER_PxD equals 1.
+  */
+ 
++#ifndef pte_index
+ static inline unsigned long pte_index(unsigned long address)
+ {
+ 	return (address >> PAGE_SHIFT) & (PTRS_PER_PTE - 1);
+ }
++#endif
+ 
+ #ifndef pmd_index
+ static inline unsigned long pmd_index(unsigned long address)
+@@ -98,6 +100,7 @@ static inline pte_t *pte_offset_kernel(pmd_t *pmd, unsigned long address)
+ #define pte_offset_kernel pte_offset_kernel
+ #endif
+ 
++#ifndef pte_offset_map
+ #ifdef CONFIG_HIGHPTE
+ #define __pte_map(pmd, address) \
+ 	((pte_t *)kmap_local_page(pmd_page(*(pmd))) + pte_index((address)))
+@@ -114,6 +117,15 @@ static inline void pte_unmap(pte_t *pte)
+ {
+ 	rcu_read_unlock();
+ }
++#endif /* CONFIG_HIGHPTE */
++#endif /* pte_offset_map */
++
++/*
++ * Number of PTE entries between consecutive pages. Defaults to 1;
++ * ARM with 64KB pages overrides it to 16 (see arch/arm pgtable headers).
++ */
++#ifndef PTE_STEP
++#define PTE_STEP	1
+ #endif
+ 
+ void pte_free_defer(struct mm_struct *mm, pgtable_t pgtable);
+diff --git a/kernel/panic.c b/kernel/panic.c
+index 97c472164..418dedfd7 100644
+--- a/kernel/panic.c
++++ b/kernel/panic.c
+@@ -822,6 +822,24 @@ void warn_slowpath_fmt(const char *file, int line, unsigned taint,
+ 	bool rcu = warn_rcu_enter();
+ 	struct warn_args args;
+ 
++#ifdef CONFIG_ARM_64KB_MMU_PAGE_SIZE_SUPPORT
++	static int num_warnings = 0;
++	/*
++	 * FIXME: We're getting lots of these warnings
++	 * with 64K kernel and they're generally
++	 * all the same (Something relating to bpf).
++	 * Only bother printing the warnings every
++	 * few thousand or so. I know this is awful
++	 * but once you've seen one of these messages
++	 * you've seen them all.
++	 */
++	num_warnings = (num_warnings + 1) & 65535;
++	if (num_warnings == 1) {
++		printk ("NOTICE : Suppressing future warn_slowpath_fmt messages\n");
++	} else {
++		return;
++	}
++#endif
+ 	pr_warn(CUT_HERE);
+ 
+ 	if (!fmt) {
+diff --git a/mm/kasan/init.c b/mm/kasan/init.c
+index 7f59cf46a..59c8e2184 100644
+--- a/mm/kasan/init.c
++++ b/mm/kasan/init.c
+@@ -360,8 +360,11 @@ static void kasan_remove_pte_table(pte_t *pte, unsigned long addr,
+ {
+ 	unsigned long next;
+ 	pte_t ptent;
+-
++#ifdef CONFIG_ARM_64KB_MMU_PAGE_SIZE_SUPPORT
++	for (; addr < end; addr = next, pte += PTE_STEP) {
++#else
+ 	for (; addr < end; addr = next, pte++) {
++#endif
+ 		next = (addr + PAGE_SIZE) & PAGE_MASK;
+ 		if (next > end)
+ 			next = end;
+diff --git a/mm/madvise.c b/mm/madvise.c
+index 4abc466d3..d1275f32a 100644
+--- a/mm/madvise.c
++++ b/mm/madvise.c
+@@ -443,7 +443,7 @@ static int madvise_cold_or_pageout_pte_range(pmd_t *pmd,
+ 		return 0;
+ 	flush_tlb_batched_pending(mm);
+ 	arch_enter_lazy_mmu_mode();
+-	for (; addr < end; pte += nr, addr += nr * PAGE_SIZE) {
++	for (; addr < end; pte += nr * PTE_STEP, addr += nr * PAGE_SIZE) {
+ 		nr = 1;
+ 		ptent = ptep_get(pte);
+ 
+@@ -673,7 +673,7 @@ static int madvise_free_pte_range(pmd_t *pmd, unsigned long addr,
+ 		return 0;
+ 	flush_tlb_batched_pending(mm);
+ 	arch_enter_lazy_mmu_mode();
+-	for (; addr != end; pte += nr, addr += PAGE_SIZE * nr) {
++	for (; addr != end; pte += nr * PTE_STEP, addr += PAGE_SIZE * nr) {
+ 		nr = 1;
+ 		ptent = ptep_get(pte);
+ 
+diff --git a/mm/memcontrol-v1.c b/mm/memcontrol-v1.c
+index 1bad668aa..f93615260 100644
+--- a/mm/memcontrol-v1.c
++++ b/mm/memcontrol-v1.c
+@@ -1034,7 +1034,7 @@ static int mem_cgroup_count_precharge_pte_range(pmd_t *pmd,
+ 	pte = pte_offset_map_lock(vma->vm_mm, pmd, addr, &ptl);
+ 	if (!pte)
+ 		return 0;
+-	for (; addr != end; pte++, addr += PAGE_SIZE)
++	for (; addr != end; pte += PTE_STEP, addr += PAGE_SIZE)
+ 		if (get_mctgt_type(vma, addr, ptep_get(pte), NULL))
+ 			mc.precharge++;	/* increment precharge temporarily */
+ 	pte_unmap_unlock(pte - 1, ptl);
+@@ -1280,10 +1280,12 @@ static int mem_cgroup_move_charge_pte_range(pmd_t *pmd,
+ 	if (!pte)
+ 		return 0;
+ 	for (; addr != end; addr += PAGE_SIZE) {
+-		pte_t ptent = ptep_get(pte++);
++		pte_t ptent = ptep_get(pte);
+ 		bool device = false;
+ 		swp_entry_t ent;
+ 
++		pte += PTE_STEP;
++
+ 		if (!mc.precharge)
+ 			break;
+ 
+diff --git a/mm/memory.c b/mm/memory.c
+index c493f18cf..a5372bfc5 100644
+--- a/mm/memory.c
++++ b/mm/memory.c
+@@ -1186,8 +1186,8 @@ copy_pte_range(struct vm_area_struct *dst_vma, struct vm_area_struct *src_vma,
+ 		}
+ 		nr = ret;
+ 		progress += 8 * nr;
+-	} while (dst_pte += nr, src_pte += nr, addr += PAGE_SIZE * nr,
+-		 addr != end);
++	} while (dst_pte += nr * PTE_STEP, src_pte += nr * PTE_STEP,
++		 addr += PAGE_SIZE * nr, addr != end);
+ 
+ 	arch_leave_lazy_mmu_mode();
+ 	pte_unmap_unlock(orig_src_pte, src_ptl);
+@@ -1476,7 +1476,7 @@ zap_install_uffd_wp_if_needed(struct vm_area_struct *vma,
+ 		pte_install_uffd_wp_if_needed(vma, addr, pte, pteval);
+ 		if (--nr == 0)
+ 			break;
+-		pte++;
++		pte += PTE_STEP;
+ 		addr += PAGE_SIZE;
+ 	}
+ }
+@@ -1676,7 +1676,7 @@ static unsigned long zap_pte_range(struct mmu_gather *tlb,
+ 		}
+ 		clear_not_present_full_ptes(mm, addr, pte, nr, tlb->fullmm);
+ 		zap_install_uffd_wp_if_needed(vma, addr, pte, nr, details, ptent);
+-	} while (pte += nr, addr += PAGE_SIZE * nr, addr != end);
++	} while (pte += nr * PTE_STEP, addr += PAGE_SIZE * nr, addr != end);
+ 
+ 	add_mm_rss_vec(mm, rss);
+ 	arch_leave_lazy_mmu_mode();
+@@ -2106,14 +2106,20 @@ static int insert_pages(struct vm_area_struct *vma, unsigned long addr,
+ 	unsigned long pages_to_write_in_pmd;
+ 	int ret;
+ more:
++
+ 	ret = -EFAULT;
+ 	pmd = walk_to_pmd(mm, addr);
+ 	if (!pmd)
+ 		goto out;
+ 
++#ifdef CONFIG_ARM_64KB_MMU_PAGE_SIZE_SUPPORT
++	pages_to_write_in_pmd = min_t(unsigned long,
++		remaining_pages_total, PTRS_PER_PTE_REAL - pte_index(addr));
++#else
+ 	pages_to_write_in_pmd = min_t(unsigned long,
+ 		remaining_pages_total, PTRS_PER_PTE - pte_index(addr));
+-
++#endif
++	
+ 	/* Allocate the PTE if necessary; takes PMD lock once only. */
+ 	ret = -ENOMEM;
+ 	if (pte_alloc(mm, pmd))
+@@ -2128,7 +2134,11 @@ static int insert_pages(struct vm_area_struct *vma, unsigned long addr,
+ 			ret = -EFAULT;
+ 			goto out;
+ 		}
++#ifdef CONFIG_ARM_64KB_MMU_PAGE_SIZE_SUPPORT
++		for (pte = start_pte; pte_idx < batch_size; pte += PTE_STEP, ++pte_idx) {
++#else
+ 		for (pte = start_pte; pte_idx < batch_size; ++pte, ++pte_idx) {
++#endif
+ 			int err = insert_page_in_batch_locked(vma, pte,
+ 				addr, pages[curr_page_idx], prot);
+ 			if (unlikely(err)) {
+@@ -2171,7 +2181,6 @@ int vm_insert_pages(struct vm_area_struct *vma, unsigned long addr,
+ 			struct page **pages, unsigned long *num)
+ {
+ 	const unsigned long end_addr = addr + (*num * PAGE_SIZE) - 1;
+-
+ 	if (addr < vma->vm_start || end_addr >= vma->vm_end)
+ 		return -EFAULT;
+ 	if (!(vma->vm_flags & VM_MIXEDMAP)) {
+@@ -2560,7 +2569,11 @@ static int remap_pte_range(struct mm_struct *mm, pmd_t *pmd,
+ 		}
+ 		set_pte_at(mm, addr, pte, pte_mkspecial(pfn_pte(pfn, prot)));
+ 		pfn++;
++#ifdef CONFIG_ARM_64KB_MMU_PAGE_SIZE_SUPPORT
++	} while (pte += PTE_STEP, addr += PAGE_SIZE, addr != end);
++#else
+ 	} while (pte++, addr += PAGE_SIZE, addr != end);
++#endif
+ 	arch_leave_lazy_mmu_mode();
+ 	pte_unmap_unlock(mapped_pte, ptl);
+ 	return err;
+@@ -2816,7 +2829,7 @@ static int apply_to_pte_range(struct mm_struct *mm, pmd_t *pmd,
+ 				if (err)
+ 					break;
+ 			}
+-		} while (pte++, addr += PAGE_SIZE, addr != end);
++		} while (pte += PTE_STEP, addr += PAGE_SIZE, addr != end);
+ 	}
+ 	*mask |= PGTBL_PTE_MODIFIED;
+ 
+diff --git a/mm/mempolicy.c b/mm/mempolicy.c
+index 37694789a..9a2ee9d10 100644
+--- a/mm/mempolicy.c
++++ b/mm/mempolicy.c
+@@ -555,7 +555,11 @@ static int queue_folios_pte_range(pmd_t *pmd, unsigned long addr,
+ 		walk->action = ACTION_AGAIN;
+ 		return 0;
+ 	}
++#ifdef CONFIG_ARM_64KB_MMU_PAGE_SIZE_SUPPORT
++	for (; addr != end; pte += PTE_STEP, addr += PAGE_SIZE) {
++#else
+ 	for (; addr != end; pte++, addr += PAGE_SIZE) {
++#endif
+ 		ptent = ptep_get(pte);
+ 		if (pte_none(ptent))
+ 			continue;
+diff --git a/mm/mlock.c b/mm/mlock.c
+index 8293d2d03..25bf1ecc3 100644
+--- a/mm/mlock.c
++++ b/mm/mlock.c
+@@ -381,7 +381,11 @@ static int mlock_pte_range(pmd_t *pmd, unsigned long addr,
+ 		return 0;
+ 	}
+ 
++#ifdef CONFIG_ARM_64KB_MMU_PAGE_SIZE_SUPPORT
++	for (pte = start_pte; addr < end; pte += PTE_STEP, addr += PAGE_SIZE) {
++#else
+ 	for (pte = start_pte; addr != end; pte++, addr += PAGE_SIZE) {
++#endif
+ 		ptent = ptep_get(pte);
+ 		if (!pte_present(ptent))
+ 			continue;
+diff --git a/mm/mprotect.c b/mm/mprotect.c
+index a7c2d7c68..9592ce474 100644
+--- a/mm/mprotect.c
++++ b/mm/mprotect.c
+@@ -286,7 +286,11 @@ static long change_pte_range(struct mmu_gather *tlb,
+ 				pages++;
+ 			}
+ 		}
++#ifdef CONFIG_ARM_64KB_MMU_PAGE_SIZE_SUPPORT
++	} while (pte += PTE_STEP, addr += PAGE_SIZE, addr != end);
++#else
+ 	} while (pte++, addr += PAGE_SIZE, addr != end);
++#endif
+ 	arch_leave_lazy_mmu_mode();
+ 	pte_unmap_unlock(pte - 1, ptl);
+ 
+diff --git a/mm/mremap.c b/mm/mremap.c
+index 9685ea816..b54184a34 100644
+--- a/mm/mremap.c
++++ b/mm/mremap.c
+@@ -187,8 +187,13 @@ static int move_ptes(struct vm_area_struct *vma, pmd_t *old_pmd,
+ 	flush_tlb_batched_pending(vma->vm_mm);
+ 	arch_enter_lazy_mmu_mode();
+ 
++#ifdef CONFIG_ARM_64KB_MMU_PAGE_SIZE_SUPPORT
++	for (; old_addr < old_end; old_pte += PTE_STEP, old_addr += PAGE_SIZE,
++				   new_pte += PTE_STEP, new_addr += PAGE_SIZE) {
++#else	
+ 	for (; old_addr < old_end; old_pte++, old_addr += PAGE_SIZE,
+ 				   new_pte++, new_addr += PAGE_SIZE) {
++#endif
+ 		if (pte_none(ptep_get(old_pte)))
+ 			continue;
+ 
+diff --git a/mm/page_vma_mapped.c b/mm/page_vma_mapped.c
+index 1cc8fd382..4223c280f 100644
+--- a/mm/page_vma_mapped.c
++++ b/mm/page_vma_mapped.c
+@@ -312,7 +312,11 @@ bool page_vma_mapped_walk(struct page_vma_mapped_walk *pvmw)
+ 				pvmw->pte = NULL;
+ 				goto restart;
+ 			}
++#ifdef CONFIG_ARM_64KB_MMU_PAGE_SIZE_SUPPORT
++			pvmw->pte += PTE_STEP;
++#else
+ 			pvmw->pte++;
++#endif
+ 		} while (pte_none(ptep_get(pvmw->pte)));
+ 
+ 		if (!pvmw->ptl) {
+diff --git a/mm/pagewalk.c b/mm/pagewalk.c
+index 3d795ad47..124e13d84 100644
+--- a/mm/pagewalk.c
++++ b/mm/pagewalk.c
+@@ -37,7 +37,11 @@ static int walk_pte_range_inner(pte_t *pte, unsigned long addr,
+ 		if (addr >= end - PAGE_SIZE)
+ 			break;
+ 		addr += PAGE_SIZE;
++#ifdef CONFIG_ARM_64KB_MMU_PAGE_SIZE_SUPPORT
++		pte += PTE_STEP;
++#else
+ 		pte++;
++#endif
+ 	}
+ 	return err;
+ }
+diff --git a/mm/swap_state.c b/mm/swap_state.c
+index 4669f29cf..4ed774aac 100644
+--- a/mm/swap_state.c
++++ b/mm/swap_state.c
+@@ -817,7 +817,9 @@ static struct folio *swap_vma_readahead(swp_entry_t targ_entry, gfp_t gfp_mask,
+ 
+ 	blk_start_plug(&plug);
+ 	for (addr = start; addr < end; ilx++, addr += PAGE_SIZE) {
+-		if (!pte++) {
++		if (pte) {
++			pte += PTE_STEP;
++		} else {
+ 			pte = pte_offset_map(vmf->pmd, addr);
+ 			if (!pte)
+ 				break;
+diff --git a/mm/swapfile.c b/mm/swapfile.c
+index 4ea0ebefe..6bbf64076 100644
+--- a/mm/swapfile.c
++++ b/mm/swapfile.c
+@@ -2194,7 +2194,9 @@ static int unuse_pte_range(struct vm_area_struct *vma, pmd_t *pmd,
+ 		int ret;
+ 		pte_t ptent;
+ 
+-		if (!pte++) {
++		if (pte) {
++			pte += PTE_STEP;
++		} else {
+ 			pte = pte_offset_map(pmd, addr);
+ 			if (!pte)
+ 				break;
+diff --git a/mm/vmalloc.c b/mm/vmalloc.c
+index e0066c100..75a56a743 100644
+--- a/mm/vmalloc.c
++++ b/mm/vmalloc.c
+@@ -126,7 +126,11 @@ static int vmap_pte_range(pmd_t *pmd, unsigned long addr, unsigned long end,
+ #endif
+ 		set_pte_at(&init_mm, addr, pte, pfn_pte(pfn, prot));
+ 		pfn++;
++#ifdef CONFIG_ARM_64KB_MMU_PAGE_SIZE_SUPPORT
++	} while (pte += PFN_DOWN(size) * PTE_STEP, addr += size, addr != end);
++#else
+ 	} while (pte += PFN_DOWN(size), addr += size, addr != end);
++#endif
+ 	*mask |= PGTBL_PTE_MODIFIED;
+ 	return 0;
+ }
+@@ -403,7 +407,11 @@ static void vunmap_pte_range(pmd_t *pmd, unsigned long addr, unsigned long end,
+ 	do {
+ 		pte_t ptent = ptep_get_and_clear(&init_mm, addr, pte);
+ 		WARN_ON(!pte_none(ptent) && !pte_present(ptent));
++#ifdef CONFIG_ARM_64KB_MMU_PAGE_SIZE_SUPPORT
++	} while (pte += PTE_STEP, addr += PAGE_SIZE, addr != end);
++#else
+ 	} while (pte++, addr += PAGE_SIZE, addr != end);
++#endif
+ 	*mask |= PGTBL_PTE_MODIFIED;
+ }
+ 
+@@ -542,7 +550,6 @@ static int vmap_pages_pte_range(pmd_t *pmd, unsigned long addr,
+ 	 * nr is a running index into the array which helps higher level
+ 	 * callers keep track of where we're up to.
+ 	 */
+-
+ 	pte = pte_alloc_kernel_track(pmd, addr, mask);
+ 	if (!pte)
+ 		return -ENOMEM;
+@@ -564,7 +571,11 @@ static int vmap_pages_pte_range(pmd_t *pmd, unsigned long addr,
+ 
+ 		set_pte_at(&init_mm, addr, pte, mk_pte(page, prot));
+ 		(*nr)++;
++#ifdef CONFIG_ARM_64KB_MMU_PAGE_SIZE_SUPPORT
++	} while (pte += PTE_STEP, addr += PAGE_SIZE, addr != end);
++#else
+ 	} while (pte++, addr += PAGE_SIZE, addr != end);
++#endif
+ 	*mask |= PGTBL_PTE_MODIFIED;
+ 
+ 	return err;
