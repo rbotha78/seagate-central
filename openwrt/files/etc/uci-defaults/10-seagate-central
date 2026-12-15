@@ -10,73 +10,141 @@
 
 . /lib/functions.sh
 
-# --- Locate the user-data partition --------------------------------------
-# Stock user data lives on an LVM logical volume (vg1-lv1 on /dev/sda8), so
-# activate the volume group first — otherwise the logical volume has no block
-# device and `block info` cannot see it.
-vgchange -ay >/dev/null 2>&1 || lvm vgchange -ay >/dev/null 2>&1 || true
+report_error() {
+    logger -t seagate-central "ERROR: $*"
+    echo "10-seagate-central: ERROR: $*" >&2
+}
 
-# `block info` prints one line per device:  /dev/sdXN: TYPE="..." UUID="..."
-# Pick the largest matching partition so we mount the data volume rather than
-# a small boot/root partition.
-DATA_PICK=$(
-    block info 2>/dev/null |
-    awk '{
-        dev=$1; sub(/:$/, "", dev)
-        if (match($0, /TYPE="[^"]+"/)) {
-            t=substr($0, RSTART+6, RLENGTH-7)
-            if (t ~ /^(ext2|ext3|ext4|xfs|btrfs|ntfs|vfat|f2fs)$/)
-                print dev, t
-        }
-    }' |
-    while read -r dev fstype; do
-        [ -b "$dev" ] || continue
-        part=$(basename "$dev")
-        disk=$(printf '%s' "$part" | sed 's/[0-9]*$//; s/p$//')
-        if [ "$part" = "$disk" ]; then
-            size=$(cat "/sys/block/$disk/size" 2>/dev/null || echo 0)
-        else
-            size=$(cat "/sys/block/$disk/$part/size" 2>/dev/null || echo 0)
+# Stock user data is the vg1/lv1 logical volume. Never infer it from whichever
+# filesystem happens to be the largest or first block device.
+if command -v vgchange >/dev/null 2>&1; then
+    if ! vgchange -ay vg1; then
+        if ! command -v lvm >/dev/null 2>&1 || ! lvm vgchange -ay vg1; then
+            report_error "could not activate stock LVM volume group vg1"
+            exit 1
         fi
-        printf '%s %s %s\n' "$size" "$dev" "$fstype"
-    done |
-    sort -rn | head -1
-)
-DATA_DEV=$(printf '%s' "$DATA_PICK" | awk '{print $2}')
-DATA_FSTYPE=$(printf '%s' "$DATA_PICK" | awk '{print $3}')
+    fi
+elif command -v lvm >/dev/null 2>&1; then
+    if ! lvm vgchange -ay vg1; then
+        report_error "could not activate stock LVM volume group vg1"
+        exit 1
+    fi
+else
+    report_error "LVM activation command is unavailable"
+    exit 1
+fi
 
-# Ensure the mount point exists even if no partition is detected, so the SMB
-# share always has a target.
-mkdir -p /srv/data
+DATA_DEV=/dev/vg1/lv1
+[ -b "$DATA_DEV" ] || DATA_DEV=/dev/mapper/vg1-lv1
+if [ ! -b "$DATA_DEV" ] ||
+    ! lvs --noheadings -o vg_name,lv_name "$DATA_DEV" 2>/dev/null |
+        awk '$1 == "vg1" && $2 == "lv1" { found=1 } END { exit !found }'; then
+    report_error "stock logical volume vg1/lv1 is missing or could not be validated"
+    exit 1
+fi
+
+# fstools compares cached device basenames, so use the canonical dm device
+# rather than either of the LVM symlink representations.
+DATA_DEV=$(readlink -f "$DATA_DEV" 2>/dev/null)
+if [ -z "$DATA_DEV" ] || [ ! -b "$DATA_DEV" ]; then
+    report_error "stock logical volume vg1/lv1 does not resolve to a block device"
+    exit 1
+fi
+
+DATA_INFO=$(block info "$DATA_DEV" 2>/dev/null)
+DATA_FSTYPE=$(printf '%s\n' "$DATA_INFO" |
+    awk 'match($0, /TYPE="[^"]+"/) {
+        print substr($0, RSTART+6, RLENGTH-7)
+        exit
+    }')
+case "$DATA_FSTYPE" in
+    ext2|ext3|ext4|xfs|btrfs|ntfs|vfat|f2fs) ;;
+    *)
+        report_error "could not determine a supported filesystem for $DATA_DEV"
+        exit 1
+        ;;
+esac
+DATA_UUID=$(printf '%s\n' "$DATA_INFO" |
+    awk 'match($0, /UUID="[^"]+"/) {
+        print substr($0, RSTART+6, RLENGTH-7)
+        exit
+    }')
+case "$DATA_UUID" in
+    ''|*[!0-9A-Fa-f-]*|-*|*-|*--*)
+        report_error "stock data volume filesystem UUID is missing or invalid"
+        exit 1
+        ;;
+esac
+
+if ! mkdir -p /srv/data; then
+    report_error "could not create /srv/data mount point"
+    exit 1
+fi
 
 # --- Mount the user-data partition at /srv/data --------------------------
-if [ -n "$DATA_DEV" ]; then
-    uci -q batch <<EOF
+# Persist the filesystem UUID: device-mapper numbers can change on reboot.
+if ! uci -q batch <<EOF
 set fstab.user_data=mount
 set fstab.user_data.target='/srv/data'
-set fstab.user_data.device='$DATA_DEV'
+set fstab.user_data.uuid='$DATA_UUID'
 set fstab.user_data.fstype='$DATA_FSTYPE'
 set fstab.user_data.enabled='1'
 set fstab.user_data.options='rw,noatime'
 EOF
+then
+    report_error "could not configure the stock data volume in fstab"
+    exit 1
+fi
+if uci -q get fstab.user_data.device >/dev/null 2>&1; then
+    if ! uci -q delete fstab.user_data.device; then
+        report_error "could not remove stale data volume device path from fstab"
+        exit 1
+    fi
+fi
 
-    # Avoid a duplicate mount: block detect (10-fstab) may already have added
-    # an entry for the same partition.  Keep only the /srv/data one.
-    i=0
-    while [ "$i" -lt 32 ]; do
-        sec="fstab.@mount[$i]"
-        uci -q get "$sec" >/dev/null 2>&1 || break
-        dev=$(uci -q get "$sec.device" 2>/dev/null | tr -d "\"'")
-        tgt=$(uci -q get "$sec.target" 2>/dev/null | tr -d "\"'")
-        if [ "$dev" = "$DATA_DEV" ] && [ "$tgt" != "/srv/data" ]; then
-            uci -q set "$sec.enabled=0"
+# Avoid a duplicate mount: block detect (10-fstab) may already have added an
+# entry for the same volume. Keep only the /srv/data one.
+i=0
+while [ "$i" -lt 32 ]; do
+    sec="fstab.@mount[$i]"
+    uci -q get "$sec" >/dev/null 2>&1 || break
+    dev=$(uci -q get "$sec.device" 2>/dev/null | tr -d "\"'")
+    uuid=$(uci -q get "$sec.uuid" 2>/dev/null | tr -d "\"'")
+    tgt=$(uci -q get "$sec.target" 2>/dev/null | tr -d "\"'")
+    resolved_dev=
+    [ -z "$dev" ] || resolved_dev=$(readlink -f "$dev" 2>/dev/null)
+    if { [ "$uuid" = "$DATA_UUID" ] || [ "$resolved_dev" = "$DATA_DEV" ]; } &&
+        [ "$tgt" != "/srv/data" ]; then
+        if ! uci -q set "$sec.enabled=0"; then
+            report_error "could not disable duplicate fstab mount $sec"
+            exit 1
         fi
-        i=$((i+1))
-    done
+    fi
+    i=$((i+1))
+done
+
+if ! uci -q commit fstab; then
+    report_error "could not commit the stock data volume fstab configuration"
+    exit 1
+fi
+if ! /etc/init.d/fstab enable; then
+    report_error "could not enable fstab service"
+    exit 1
+fi
+if ! /sbin/block mount; then
+    report_error "block mount failed for the stock data volume"
+    exit 1
+fi
+EXPECTED_SOURCE=$(readlink -f "$DATA_DEV" 2>/dev/null)
+MOUNTED_SOURCE=$(awk '$2 == "/srv/data" { print $1; exit }' /proc/mounts)
+MOUNTED_SOURCE=$(readlink -f "$MOUNTED_SOURCE" 2>/dev/null)
+if [ -z "$EXPECTED_SOURCE" ] || [ "$MOUNTED_SOURCE" != "$EXPECTED_SOURCE" ]; then
+    report_error "expected stock volume $DATA_DEV is not mounted at /srv/data"
+    exit 1
 fi
 
 # --- SMB share on the data partition (samba4) ----------------------------
-uci -q batch <<EOF
+if ! uci -q batch <<EOF
 set samba4.data=sambashare
 set samba4.data.name='Data'
 set samba4.data.path='/srv/data'
@@ -86,11 +154,26 @@ set samba4.data.browseable='yes'
 set samba4.data.create_mask='0664'
 set samba4.data.dir_mask='0775'
 EOF
+then
+    report_error "could not configure the Samba data share"
+    exit 1
+fi
+if ! uci -q commit samba4; then
+    report_error "could not commit the Samba data share configuration"
+    exit 1
+fi
 
 # --- Friendly hostname for mDNS/Bonjour ----------------------------------
 # avahi publishes the system hostname; config_generate (preinit) has already
 # created the system section.
-uci -q set system.@system[-1].hostname='seagate-central'
+if ! uci -q set system.@system[-1].hostname='seagate-central'; then
+    report_error "could not set the system hostname"
+    exit 1
+fi
+if ! uci -q commit system; then
+    report_error "could not commit the system hostname"
+    exit 1
+fi
 
 # --- USB backup: rsync /srv/data -> attached USB disk on insert ----------
 mkdir -p /etc/hotplug.d/block
@@ -109,26 +192,114 @@ chmod +x /etc/hotplug.d/block/40-seagate-backup
 
 cat > /usr/bin/usb-backup.sh <<'BACKUP'
 #!/bin/sh
-# Back up /srv/data to the first attached USB/removable disk (rsync).
+# Back up the validated stock data volume to a mounted USB disk (rsync).
 LOCK=/var/lock/seagate-backup.lock
-[ -f "$LOCK" ] && exit 0
-touch "$LOCK"
-trap 'rm -f "$LOCK"' EXIT
+report_error() {
+    logger -t seagate-backup "ERROR: $*"
+    echo "usb-backup.sh: ERROR: $*" >&2
+}
+
+if ! mkdir "$LOCK" 2>/dev/null; then
+    report_error "could not acquire backup lock at $LOCK; another backup may be running or the lock path is unavailable"
+    exit 1
+fi
+trap 'rmdir "$LOCK"' EXIT
 
 SRC=/srv/data/
-# First mount under /mnt or /media backed by a block device.  The data volume
-# lives at /srv/data and OS partitions at /, so these are external disks.
-DST=$(awk '$2 ~ /^\/(mnt|media)\// && $1 ~ /^\/dev\// {print $2; exit}' /proc/mounts)
-[ -d "$SRC" ] && [ -n "$DST" ] || exit 0
-mkdir -p "$DST/backup"
-rsync -a --delete "$SRC" "$DST/backup/"
+
+expected_data_source() {
+    expected_device=/dev/vg1/lv1
+    [ -b "$expected_device" ] || expected_device=/dev/mapper/vg1-lv1
+    readlink -f "$expected_device" 2>/dev/null
+}
+
+EXPECTED_SOURCE=$(expected_data_source)
+MOUNTED_SOURCE=$(awk '$2 == "/srv/data" { print $1; exit }' /proc/mounts)
+MOUNTED_SOURCE=$(readlink -f "$MOUNTED_SOURCE" 2>/dev/null)
+if [ ! -d "$SRC" ] || [ -z "$EXPECTED_SOURCE" ] || [ "$MOUNTED_SOURCE" != "$EXPECTED_SOURCE" ]; then
+    report_error "refusing backup: /srv/data is not the expected mounted vg1/lv1 volume"
+    exit 1
+fi
+
+is_usb_block_device() {
+    device=${1#/dev/}
+    case "$device" in
+        ''|*[!A-Za-z0-9._-]*) return 1 ;;
+    esac
+    sys_device=$(readlink -f "/sys/class/block/$device" 2>/dev/null) || return 1
+    case "$sys_device" in
+        */usb* ) return 0 ;;
+        * ) return 1 ;;
+    esac
+}
+
+# A mounted USB disk is eligible only when its filesystem root contains this
+# marker; this prevents backups from targeting unrelated attached disks.
+find_backup_destination() {
+    DST=
+    DST_COUNT=0
+    while read -r mounted_device mountpoint rest; do
+        case "$mountpoint" in
+            /mnt/*|/media/*) ;;
+            *) continue ;;
+        esac
+        [ -b "$mounted_device" ] || continue
+        if is_usb_block_device "$mounted_device"; then
+            if [ -f "$mountpoint/.seagate-backup-target" ]; then
+                DST=$mountpoint
+                DST_COUNT=$((DST_COUNT+1))
+            fi
+        fi
+    done < /proc/mounts
+}
+
+# The add event can arrive before automount. Wait at most 30 seconds, but never
+# wait or choose arbitrarily when multiple marked destinations are present.
+attempt=0
+while :; do
+    find_backup_destination
+    if [ "$DST_COUNT" -gt 1 ]; then
+        report_error "multiple marked USB backup destinations are mounted; refusing to choose arbitrarily"
+        exit 1
+    fi
+    [ "$DST_COUNT" -eq 1 ] && break
+    if [ "$attempt" -ge 30 ]; then
+        report_error "timed out waiting for a uniquely marked USB backup destination"
+        exit 1
+    fi
+    sleep 1
+    attempt=$((attempt+1))
+done
+EXPECTED_SOURCE=$(expected_data_source)
+MOUNTED_SOURCE=$(awk '$2 == "/srv/data" { print $1; exit }' /proc/mounts)
+MOUNTED_SOURCE=$(readlink -f "$MOUNTED_SOURCE" 2>/dev/null)
+if [ ! -d "$SRC" ] || [ -z "$EXPECTED_SOURCE" ] || [ "$MOUNTED_SOURCE" != "$EXPECTED_SOURCE" ]; then
+    report_error "refusing backup: source volume disappeared while waiting for the USB destination"
+    exit 1
+fi
+if ! mkdir -p "$DST/backup"; then
+    report_error "could not create backup directory on $DST"
+    exit 1
+fi
+if rsync -a "$SRC" "$DST/backup/"; then
+    :
+else
+    status=$?
+    report_error "rsync to $DST/backup failed with status $status"
+    exit "$status"
+fi
+EXPECTED_SOURCE=$(expected_data_source)
+MOUNTED_SOURCE=$(awk '$2 == "/srv/data" { print $1; exit }' /proc/mounts)
+MOUNTED_SOURCE=$(readlink -f "$MOUNTED_SOURCE" 2>/dev/null)
+if [ -z "$EXPECTED_SOURCE" ] || [ "$MOUNTED_SOURCE" != "$EXPECTED_SOURCE" ]; then
+    report_error "source volume was unmounted during backup; completion is unverified"
+    exit 1
+fi
 logger -t seagate-backup "backup to $DST/backup finished"
 BACKUP
 chmod +x /usr/bin/usb-backup.sh
 
 # --- Enable and start services -------------------------------------------
-/etc/init.d/fstab enable
-/etc/init.d/fstab start
 /etc/init.d/samba4 enable
 /etc/init.d/samba4 start
 /etc/init.d/avahi-daemon enable

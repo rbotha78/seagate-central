@@ -11,11 +11,18 @@ actual unit (serial <PRIVATE_DEVICE_SERIAL>); the raw log is kept out of git (se
 | Property | Value | Confirmed |
 |---|---|---|
 | SoC | Cavium ECONA **CNS3420** | ✓ dmesg `Machine: Seagate CNS3420 NAS` |
-| CPU | Dual-core **ARM1176JZF-S** (ARMv6, rev 4), SMP | ✓ cpuinfo `CPU part 0xb02` |
+| CPU | Dual-core **ARM11 MPCore** (ARMv6, rev 4), SMP | ✓ cpuinfo `CPU part 0xb02` |
 | Memory | **256 MB** RAM | ✓ `MemTotal: 242624 kB`, `mem=256M` |
+| Stock kernel page size | **64 KiB** | ✓ `getconf PAGESIZE`, `/proc/self/smaps` |
 
 Stock u-boot forces `mem=256M` in the kernel command line, so the firmware is
 sized for a 256 MB ceiling. Keep the package set lean (no Docker/heavy UIs).
+The CPU part `0xb02` identifies ARM11 MPCore, not ARM1176
+([util-linux CPU table](https://kernel.googlesource.com/pub/scm/utils/util-linux/util-linux/+/01480c61e139bc37ee5df348309c2c6e9b0f63d1/sys-utils/lscpu-arm.c)).
+The existing ARM1176-targeted userspace build is not yet validated on this CPU.
+The proposed OpenWrt kernel configuration uses 4 KiB pages. Binaries built for
+that configuration are not necessarily executable on the 64 KiB-page stock
+kernel; temporary stock-side tools must be linked for 64 KiB pages.
 
 ## Storage and I/O
 
@@ -32,13 +39,25 @@ sized for a 256 MB ceiling. Keep the package set lean (no Docker/heavy UIs).
 - Bootloader: **u-boot** on SPI flash. SPI MTD map: `SPI-UBoot` (192 KB),
   `SPI-UBootEnv1` + `SPI-UBootEnv2` (**dual** env, 32 KB each),
   `SPI-FileSystem` (256 KB).
-- Boot flow: u-boot loads a **uImage** kernel from a boot slot on the disk.
-- **A/B slots**: `current_kernel` = `kernel1`/`kernel2` selects the boot slot
-  (see `/etc/init.d/ba-bootup-success`); the inactive slot is the rollback
-  target. Env tooling: `/etc/fw_env.config` present (`fw_printenv`/`fw_setenv`).
+- The captured environment's `bootcmd` is
+  `scsi init;ext2load scsi 0:1 0x4000000 uImage;bootm`. It loads a `uImage`
+  **file** from partition 1 into `0x04000000`; it does not reference
+  `current_kernel`. Whether the firmware overrides this command is unverified.
+- Both `/dev/sda1` and `/dev/sda2` are ext2 filesystems. The stock
+  boot-success script refers to an initramfs kernel; the complete boot chain
+  and how it uses those filesystems are not yet understood.
+- **Kernel selection**: `/etc/init.d/ba-bootup-success` references
+  `current_kernel` and values `kernel1`/`kernel2`. The captured value is
+  `kernel1`, but its effect and mapping to disk partitions are unverified.
+  `/etc/fw_env.config` exists, and `/sbin/fw_printenv` and `/sbin/fw_setenv`
+  are present but were not on PATH.
 - Boot args (observed): `console=ttyS0,38400 mem=256M root=/dev/sda3 rootwait`
-  — **ATAGS** (not device tree); `mem=256M` forced.
-- Kernel load/entry address: **`0x20008000`** (CNS3XXX_HIGH_PHYS_OFFSET).
+  with `mem=256M` forced.
+- The captured environment's `bootargs` instead ends in `root=/dev/sda3 rw`;
+  the reason for the difference from the running kernel command line is unknown.
+- The proposed kernel's load/entry address is **`0x20008000`**
+  (CNS3XXX_HIGH_PHYS_OFFSET); compatibility with the actual boot flow is
+  unverified. This differs from the boot command's image staging address.
 - Stock rootfs: plain **ext4** on `/dev/sda3` (`/run/overlay` was empty on this
   unit — not overlayfs).
 
@@ -61,10 +80,11 @@ ssh admin@NAS-IP
 sh /tmp/discover-stock.sh          # writes /tmp/seagate-discovery.log
 ```
 
-Send `/tmp/seagate-discovery.log` back and fold the results into this file and
-`docs/storage-layout.md` before flashing. Key things to confirm:
+Keep `/tmp/seagate-discovery.log` private; it can contain device, network, and
+boot-environment details. Captures placed in `docs/*.log` are gitignored.
+Before flashing, confirm:
 
-- `current_kernel` value and its meaning (which slot is A vs B).
-- Partition map (`fdisk -l`, `blkid`) and which partition is user data.
-- u-boot load/entry addresses and `bootargs`.
-- RAM size (`free`, `/proc/meminfo`).
+- How `current_kernel`, the boot command, and the initramfs select a kernel.
+- The kernel load/entry address and why the observed boot arguments differ
+  from the stored environment.
+- A safe installation and recovery procedure.

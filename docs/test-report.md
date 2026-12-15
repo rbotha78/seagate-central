@@ -1,7 +1,8 @@
 # Test Report — Seagate Central (CNS3420) Firmware
 
-On-device verification results. Complete this after flashing via
-`scripts/install-on-device.sh`. Record actual results, not just intentions.
+On-device verification results. Installation is currently disabled; do not
+flash until a safe installation and recovery procedure has been verified.
+Record actual results, not just intentions.
 
 ## Build & image
 
@@ -16,10 +17,9 @@ On-device verification results. Complete this after flashing via
 
 | Check | Method | Result |
 |---|---|---|
-| Disk backup taken | `install-on-device.sh` step 1 | ☐ |
-| New firmware written to inactive slot | step 4–5 | ☐ |
-| `current_kernel` switched | step 6 | ☐ |
-| Stock slot preserved for rollback | verified | ☐ |
+| Independent backup and restoration verified | procedure to be established | ☐ |
+| Bootloader slot mapping verified | procedure to be established | ☐ |
+| Safe installation procedure verified | procedure to be established | ☐ |
 
 ## Boot
 
@@ -47,8 +47,12 @@ On-device verification results. Complete this after flashing via
 |---|---|---|
 | Reboot loop (3×) | repeated reboots | ☐ |
 | Power-cut during normal op | cut power, confirm boot | ☐ |
-| Rollback drill | switch `current_kernel` back, confirm stock boots | ☐ |
+| Recovery drill | restore stock system from independent backup | ☐ |
 
 ## Notes / issues
 
-_Record any deviations, workarounds, or follow-ups here._
+- The stock kernel uses 64 KiB pages. A temporary 64 KiB-aligned GNU tar
+  executed on the NAS and preserved a test ACL and user extended attribute
+  in an ext4 archive round trip. A full backup and restore remain unverified.
+- Installation remains disabled; the boot chain and recovery procedure are
+  not yet verified.

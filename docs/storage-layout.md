@@ -1,61 +1,69 @@
 # Storage Layout — Seagate Central (CNS3420)
 
-This document describes the disk layout used by the new firmware and how user
-data is preserved across the upgrade.
+This document records the observed stock disk layout and installation risks.
+The new firmware has not been installed or validated on this device.
 
 ## Design goals
 
 - **Preserve user data.** The data partition is reused, never reformatted. Only
   the OS/slot areas are written.
-- **Keep a rollback path.** The stock slot is left intact; the new firmware is
-  written to the *inactive* A/B slot.
-- **Match stock boot.** u-boot must be able to load the new uImage from the
-  slot it selects via `current_kernel`.
+- **Keep a recovery path.** A verified independent backup must include the
+  shared stock root filesystem, not just a kernel slot.
+- **Match stock boot.** Bootloader commands, kernel-slot mapping, and recovery
+  must be verified before an installer is enabled.
 
 ## Stock layout (confirmed via `tools/discover-stock.sh`)
 
 The stock 2 TB disk (Seagate Video ST2000VM003, 4K physical sectors) is
 partitioned as follows:
 
-| Partition | Size | Stock purpose | Touched by upgrade? |
-|---|---|---|---|
-| `/dev/sda1` | 10 MB | Boot slot A (uImage kernel) | only if A is inactive |
-| `/dev/sda2` | 10 MB | Boot slot B (uImage kernel) | only if B is inactive |
-| `/dev/sda3` | 512 MB | **Root filesystem** (`root=/dev/sda3`, ext4) | replaced (new rootfs) |
-| `/dev/sda4` | 512 MB | Spare / reserved | no |
-| `/dev/sda5` | 512 MB | Config (`/usr/config`) | no |
-| `/dev/sda6` | 512 MB | Swap | no |
-| `/dev/sda7` | 512 MB | Update staging (`/Update`) | no |
-| `/dev/sda8` | ~928 GB | **User data** — LVM `vg1-lv1` → `/Data`, `/shares/*` | **never** |
+| Partition | Size | Observed or presumed stock purpose |
+|---|---|---|
+| `/dev/sda1` | 20 MiB | ext2; captured `bootcmd` loads its `uImage` file |
+| `/dev/sda2` | 20 MiB | ext2; role unverified |
+| `/dev/sda3` | 1 GiB | **Root filesystem** (`root=/dev/sda3`, ext4) |
+| `/dev/sda4` | 1 GiB | Not mounted during discovery; purpose unverified |
+| `/dev/sda5` | 1 GiB | Config (`/usr/config`) |
+| `/dev/sda6` | 1 GiB | Swap |
+| `/dev/sda7` | 1 GiB | Update staging (`/Update`) |
+| `/dev/sda8` | ~1.81 TiB | LVM data physical volume |
 
-The A/B model is **kernel-only**: `current_kernel` (`kernel1`/`kernel2`)
-selects the boot slot (sda1/sda2); the rootfs (sda3) is a single shared
-partition. The installer writes the new kernel to the *inactive* slot and the
-new rootfs to sda3, leaving sda4–sda8 (including the LVM data volume) intact.
-Because sda3 is the live root, the installer's full-disk `dd` backup is the
-rollback safety net.
+Sizes are calculated from the 1 KiB block counts in `/proc/partitions`.
+The disk has a GPT; the stock `fdisk` warns it cannot interpret the GPT.
+The observed root is a single live filesystem on sda3. A preserved kernel
+alone is not sufficient to restore the stock system after replacing it.
+The captured `bootcmd` loads a `uImage` file from partition 1 and does not
+reference `current_kernel`. Writing a raw image to that partition would destroy
+its filesystem. The installer is disabled and performs no writes.
 
-> **LVM note:** user data lives on an LVM logical volume (`vg1-lv1` on
-> `/dev/sda8`), not a plain partition. The firmware includes `lvm2` and the
-> first-boot script activates the volume group (`vgchange -ay`) before mounting.
+> **LVM note:** the stock system mounts `/dev/mapper/vg1-lv1` at `/Data` and
+> `/shares/*`. Both LVM metadata and the device-mapper slave listing confirm
+> `/dev/sda8` as its backing device. The firmware includes `lvm2` and the
+> first-boot script attempts to activate and validate `vg1/lv1` before mounting.
 
 ## New layout (OpenWrt)
 
-The new firmware reuses the stock A/B boot model:
+The proposed firmware requires a verified boot and recovery procedure:
 
 - **Kernel:** uImage (zImage wrapped for u-boot), load/entry `0x20008000`.
 - **Rootfs:** OpenWrt squashfs (default) or ext4, per the image profile.
-- **Data partition:** unchanged — the stock LVM volume (`vg1-lv1` on
-  `/dev/sda8`) is activated (`vgchange -ay`) and mounted at `/srv/data` by the
-  first-boot uci-defaults script, then exported as the SMB share.
+- **Data partition:** the first-boot script is intended to mount the stock
+  LVM volume (`vg1/lv1`) at `/srv/data` and export it as an SMB share. This
+  behavior has not been verified on the device.
 
 ## Data preservation
 
-1. `scripts/install-on-device.sh` takes a **full-disk `dd` backup** before any
-   write.
-2. It writes only to the **inactive** slot's kernel + rootfs areas.
-3. The **data partition is never reformatted** — the first-boot script mounts it
-   and creates the SMB share over the existing files.
+The disabled installer does not create a backup or modify the NAS. Before any
+future installation, make and verify a restorable independent backup,
+including the data and stock system. A live full-disk copy is not necessarily
+consistent, and a backup on the NAS itself is not independent.
+
+The stock volume group had no free space for an LVM snapshot during discovery,
+so a file-level backup needs another way to keep data consistent. The stock
+`/Data/anonftp/Public` mount is a bind of `/Data/Public`; an archive must
+account for it to avoid duplication or missing hidden files. A temporary
+64 KiB-aligned GNU tar preserved a test ACL and user extended attribute on
+the data filesystem, but a full backup and restore have not been performed.
 
 ## First-boot behavior
 
@@ -64,11 +72,16 @@ The new firmware reuses the stock A/B boot model:
 - Mounts the data partition at `/srv/data`.
 - Creates the SMB share.
 - Enables Avahi (mDNS/Bonjour) discovery.
-- Sets up a USB-hotplug rsync backup job.
+- Sets up a USB-hotplug rsync backup job. To opt in a USB filesystem, create
+  an empty `.seagate-backup-target` file at its root and configure OpenWrt
+  fstab to mount it under `/mnt` or `/media` on insertion. The firmware does
+  not automatically enable mounting arbitrary USB disks. Only one marked USB
+  filesystem may be mounted at a time. Backups go into its `backup` directory;
+  files removed from the NAS are not deleted from the backup.
 
 ## Recovery
 
-- **Soft rollback:** reboot, interrupt u-boot, set `current_kernel` back to the
-  previous slot.
-- **Hard recovery:** restore the full-disk `dd` backup, or re-image the disk via
-  a USB-SATA adapter (offline last resort).
+No recovery method has been verified. Switching kernel slots alone cannot
+restore the overwritten shared root. If SSH access is lost, recovery may
+require removing the drive and using a powered USB-to-SATA adapter and a
+verified independent backup.

@@ -1,11 +1,11 @@
 # Seagate Central NAS — Modern OpenWrt Firmware
 
 Modern firmware for the **Seagate Central 1-bay NAS** (serial <PRIVATE_DEVICE_SERIAL>), built on
-the **Cavium ECONA CNS3420** SoC (dual-core ARM1176JZF-S, ARMv6 SMP). It
-replaces the stock Linux 5.14 firmware with **OpenWrt 25.12** (kernel 6.12) on
+the **Cavium ECONA CNS3420** SoC (dual-core ARM11 MPCore, ARMv6 SMP). It aims
+to replace the stock Linux 5.14 firmware with **OpenWrt 25.12** (kernel 6.12) on
 the `generic` target plus a community-style CNS3XXX board port.
 
-## Features
+## Intended features
 
 - **SMB/CIFS** file sharing (`samba4-server`)
 - **SSH** access (`dropbear`)
@@ -32,7 +32,7 @@ seagate/
 ├── scripts/
 │   ├── build.sh                 # reproducible OpenWrt build
 │   ├── make-images.sh           # collect images into out/
-│   └── install-on-device.sh     # in-band installer (slot swap + rollback)
+│   └── install-on-device.sh     # installation safety guard (disabled)
 └── tools/
     └── discover-stock.sh        # stock-firmware inventory (run on the NAS)
 ```
@@ -60,38 +60,27 @@ The build layers the device overlay onto a pinned OpenWrt clone in
 CNS3XXX kernel patches, and produces images in
 `build/openwrt/bin/targets/generic/generic/`.
 
-## Produce installable images
+## Collect build artifacts
 
 ```sh
 scripts/make-images.sh           # gather kernel uImage + rootfs into out/
 ```
 
-Artifacts land in `out/` with `SHA256SUMS` for verification.
+Artifacts land in `out/` with `SHA256SUMS` for verification. The existing
+artifacts predate the latest LVM and first-boot safety changes.
 
-## Install (in-band, no serial console)
+## Installation status
 
-The installer writes to the **inactive** A/B boot slot over SSH, keeping the
-stock slot as a rollback. It takes a full-disk `dd` backup first and never
-reformats the data partition.
+**Installation is disabled. Do not flash the existing images.** The observed
+stock root filesystem is live, and bootloader selection and recovery
+have not been verified. A kernel-slot switch alone cannot restore an
+overwritten root filesystem. The captured boot command loads a `uImage` file
+from partition 1, rather than a raw kernel image.
 
-```sh
-# 1. Inventory the stock firmware (run on the NAS) and confirm the layout:
-scp tools/discover-stock.sh admin@NAS-IP:/tmp/
-ssh admin@NAS-IP sh /tmp/discover-stock.sh
+An eventual SSH installer needs a verified boot procedure and an independent,
+restorable backup. If the NAS does not boot, recovery may require removing its
+drive and connecting it to a computer with a powered USB-to-SATA adapter.
+The NAS USB port is for external drives, not connection to a computer.
 
-# 2. Flash (adjust -d / layout vars if discovery shows a different map):
-scripts/install-on-device.sh -H admin@NAS-IP -d /dev/sda
-
-# 3. Reboot to boot the new firmware:
-ssh admin@NAS-IP reboot
-```
-
-## Rollback
-
-- **Soft:** reboot, interrupt u-boot, set `current_kernel` back to the previous
-  slot.
-- **Hard:** restore the full-disk `dd` backup taken by the installer, or re-image
-  via a USB-SATA adapter.
-
-See `docs/storage-layout.md` for the partition map and data-preservation details,
-and `docs/test-report.md` for the on-device verification checklist.
+See `docs/storage-layout.md` for the observed partition map and safeguards.
+On-device functionality remains unverified; see `docs/test-report.md`.

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 #
 # scripts/build.sh — Reproducible OpenWrt build for the Seagate Central NAS
-# (Cavium ECONA CNS3420 SoC, dual-core ARM1176/ARMv6K SMP).
+# (Cavium ECONA CNS3420 SoC, dual-core ARM11 MPCore/ARMv6K SMP).
 #
 # Layers the device overlay (target profile, kernel patches, kernel-config
 # fragment, base files) onto a pinned OpenWrt clone, seeds .config, and

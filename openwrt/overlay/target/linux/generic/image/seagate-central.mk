@@ -2,8 +2,8 @@
 #
 # Seagate Central (Cavium CNS3420) device profile.
 #
-# Boot model (stock, preserved): u-boot loads a uImage from the active
-# A/B firmware slot, selected by the "current_kernel" u-boot env var.
+# The captured stock bootcmd loads a uImage file from partition 1; whether
+# current_kernel selects a different path remains unverified.
 # The kernel is an ATAGS-booting zImage wrapped as a uImage; there is
 # no device tree. Load/entry address 0x20008000 matches
 # arch/arm/mach-cns3xxx/Makefile.boot with CNS3XXX_HIGH_PHYS_OFFSET=y
@@ -24,8 +24,8 @@ define Device/seagate-central
 	# Root filesystem options (squashfs is the default/primary).
 	FILESYSTEMS := squashfs ext4
 
-	# Single combined sysupgrade image; scripts/make-images.sh assembles
-	# the A/B-slot disk images from the kernel + rootfs artifacts.
+	# Combined sysupgrade image; scripts/make-images.sh also collects the
+	# standalone kernel and rootfs for inspection.
 	IMAGES := sysupgrade
 	IMAGE/sysupgrade := append-kernel | append-rootfs | pad-rootfs | append-metadata
 

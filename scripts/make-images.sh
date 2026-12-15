@@ -4,10 +4,10 @@
 # from the OpenWrt build output for in-band installation.
 #
 # Boot model (stock Seagate Central, CNS3420):
-#   u-boot loads a uImage kernel from a boot slot on disk; the `current_kernel`
-#   u-boot env var selects slot A or B (two firmware copies, one kept for
-#   rollback). u-boot forces mem=256M and uses ATAGS (not device tree), with
-#   load/entry address 0x20008000.
+#   The captured bootcmd loads a uImage file from partition 1. The behavior of
+#   `current_kernel` and recovery remains unverified. The observed command line
+#   uses mem=256M and ATAGS (not device tree); the intended kernel load/entry
+#   address is 0x20008000.
 #
 # This script gathers the built artifacts into out/ with SHA256 checksums:
 #   - kernel uImage      (zImage wrapped for u-boot)
