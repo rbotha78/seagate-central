@@ -1,6 +1,6 @@
 # Test Report — Seagate Central (CNS3420) Firmware
 
-On-device verification results. Installation is currently disabled; do not
+Offline build/image and on-device verification results. Installation is currently disabled; do not
 flash until a safe installation and recovery procedure has been verified.
 Record actual results, not just intentions.
 
@@ -8,10 +8,103 @@ Record actual results, not just intentions.
 
 | Check | Command / method | Result |
 |---|---|---|
-| OpenWrt build completes | `scripts/build.sh` | ☐ |
-| Kernel (CNS3XXX) compiles | build log, no errors | ☐ |
-| Images produced | `scripts/make-images.sh` → `out/` | ☐ |
-| Checksums recorded | `out/SHA256SUMS` | ☐ |
+| OpenWrt build completes | corrected overlay, `make -C build/openwrt -j4` | Passed |
+| Kernel (CNS3XXX) compiles | build log; ARM little-endian ELF, soft-float EABI | Passed |
+| Images produced | `scripts/make-images.sh` → `out/` | Passed, all five artifacts |
+| Checksums recorded | `out/SHA256SUMS` | Passed, all five verified |
+| Offline image validation | `python3 scripts/validate-images.py` | Passed |
+
+## Virtual userspace
+
+The current firmware ext4 rootfs boots with a separate Linux 6.12.112 RealView
+test kernel under QEMU 10.2.1: ARM11 MPCore, one CPU and 256 MiB RAM. Only a
+disposable disk copy is modified; no NAS flashing or reboot is involved.
+This does **not** validate the CNS3420 kernel, drivers, SMP, U-Boot handoff,
+physical reboot or recovery.
+
+| Check | Method | Result |
+|---|---|---|
+| SSH and completed first boot | SSH key; both NAS defaults scripts removed after success | Passed |
+| DHCP-client lease | `network.interface.lan` reports up, DHCP and an IPv4 lease | Passed |
+| DHCP/DNS serving disabled | UCI settings and TCP/UDP socket inspection | Passed |
+| LVM data mount | Synthetic `vg1/lv1`, `/srv/data` fixture read | Passed |
+| Canonical LVM alias lookup | Shared helper returns `dm-N`; `block info` identifies ext4 | Passed |
+| Authenticated LuCI | Normal login form, session cookie and HTTP overview page | Passed |
+| Samba read/write | Anonymous client download/upload; contents compared | Passed |
+| Avahi process | `pidof avahi-daemon` | Passed; multicast discovery not tested |
+| USB backup negative guard | Unmarked destination rejected with the expected timeout error | Passed; successful USB backup not tested |
+| Clean halt and virtual reset | Guest `sync; halt`, then QMP `system_reset` | Passed |
+| Data/configuration persistence | Regain SSH; check DHCP configuration, data mount and uploaded file | Passed |
+| Original firmware preserved; VM stopped | Source rootfs SHA-256 unchanged; QEMU terminated and waited for | Passed |
+
+The complete harness finished successfully; its workspace `report.json` records
+all 12 automated checks as passed.
+
+Virtual testing exposed a real first-boot bug: LVM's mapper alias is a separate
+block node, so `readlink -f /dev/vg1/lv1` need not resolve to `/dev/dm-0`.
+`block info` did not identify ext4 through that alias. The shared
+`/lib/functions/seagate.sh` helper now finds the unique `vg1-lv1` kernel device
+through sysfs; first boot and USB backup use the same canonical path.
+Firmware was rebuilt with this fix and all five artifacts passed offline
+validation before the fresh virtual service tests.
+
+QEMU's RealView EB ignores writes to the guest reboot register. An attempted
+guest reboot therefore halted instead of restarting. The harness explicitly
+uses a clean guest halt followed by a QMP hardware reset, rather than treating
+that failure as a successful reboot or changing production authentication.
+
+## Spare stock-system disk
+
+A 500 GB USB-connected SATA spare was explicitly authorized for erasure.
+`scripts/prepare-stock-test-disk.py` prepared it without NAS writes or reboot.
+The first seven partition boundaries/identities match the captured stock GPT;
+partition 8 was shortened for this disk rather than copying the 2 TB GPT raw.
+
+| Check | Method | Result |
+|---|---|---|
+| Source metadata and six system images | Archive/member hashes, GPT CRCs, image SHA-256 and read-only `e2fsck` | Passed |
+| Six stock images restored | Partitions 1–5 and 7; flush buffers and SHA-256 readback | Passed |
+| Adapted GPT | `sgdisk --verify`; all eight entries compared with expected geometry/identities | Passed |
+| Swap and synthetic data | Fresh partition 6 swap; 8 GiB ext4 `vg1/lv1`, compatible stock features, fixture read and filesystem check | Passed |
+| Safe host disconnect state | Unmounted; test volume deactivated after udev lock release | Passed |
+| Stock NAS boots this spare | Internal-SATA attempt: spinning disk, steady orange LED, no DHCP lease | Failed to reach observable network startup; precise stage unknown |
+| Original-disk fallback | Reinstall original disk | Passed, reported by user |
+| NAS USB boot | Captured command does not initialize USB; U-Boot capability not established | Unverified |
+
+The USB bridge did not expose SMART and rejected direct I/O. Ordinary reads
+at the start/end worked, and all restored system images passed ordinary-read
+SHA-256 verification after flushing block buffers. These checks do not certify
+the disk's entire surface.
+
+Read-only post-attempt inspection found unchanged root/alternate-root/config/
+update mount counters and a zero mount count on the synthetic data filesystem.
+This is not proof that U-Boot or the kernel never ran, but provides no evidence
+of normal mounted-filesystem startup. The stock `Linux-5.14.0-sc` uImage passed
+header/payload CRCs. NAS root/admin SSH key access was rejected after the
+original disk rebooted; previous maintenance mount/service state is unverified.
+
+## Authorized OpenWrt spare experiment
+
+The user explicitly chose to replace only the spare's boot/root with OpenWrt,
+using internal SATA with the original disk removed. Preparation completed
+successfully in shell `1399`; the user subsequently attempted a physical boot.
+
+| Check | Method | Result |
+|---|---|---|
+| Current firmware sources | Existing offline validator, all five artifacts | Passed |
+| Boot filesystem | Replace `uImage` in a private ext2 copy; export and compare kernel SHA-256 | Passed |
+| Expanded rootfs | 1 GiB private copy; repair resize-inode inconsistency there, then read-only filesystem check | Passed |
+| Test authentication | SSH public key injected; random root password hash, no plaintext credential retained | Prepared; physical login pending |
+| Boot/root writes | Complete flushed-buffer partition 1/3 SHA-256 readbacks | Passed |
+| GPT preserved | Primary/backup CRCs and before/after header/entry identity | Passed |
+| Safe host disconnect state | Unmounted, no active test-volume holders, flushed | Passed |
+| Original build artifacts | Kernel/rootfs SHA-256 unchanged | Passed |
+| Actual OpenWrt NAS boot | Internal spare, original disconnected | No Ethernet link LEDs; orange NAS LED. Boot stage and kernel execution unknown; SSH/data unverified |
+
+Partitions 2/4 and the synthetic data volume were retained, but are not claimed
+as automatic fallback. No original-disk or SPI/U-Boot writes were performed by
+the preparation tools. An early SATA/U-Boot failure may also prevent this image
+from booting; a failed network-only test would require serial-console diagnosis.
 
 ## Install
 
@@ -51,8 +144,56 @@ Record actual results, not just intentions.
 
 ## Notes / issues
 
+- Historical offline validation of the pre-fix artifacts (now replaced):
+  - All five SHA-256 checksums passed. The standalone uImage header and
+    payload CRCs passed, and its payload matches the build's zImage.
+  - The squashfs contents extracted successfully, excluding the privileged
+    `/dev/console` device node. The compressed sysupgrade passed `gzip -t`.
+  - The prepared BusyBox and musl ran a SHA-256 smoke test under QEMU's
+    `arm11mpcore` CPU. This does not validate the entire userspace or the
+    board's kernel/drivers.
+  - **Not ready for installation:** the images predate the LVM and safety
+    changes. Their APK database lacks `lvm2`; the built kernel lacks
+    device-mapper; their first-boot script still selects the largest
+    filesystem rather than validating `vg1/lv1`.
+  - **Ext4 boot blocker:** the built kernel has `CONFIG_EXT4_FS=m` and
+    `CONFIG_INITRAMFS_SOURCE=""`. An ext4 root on sda3 cannot be mounted
+    directly without a built-in driver or a verified initramfs that loads it.
+  - **Ext4 filesystem check failed:** `e2fsck -fn` returned 4, reporting
+    unset inode-bitmap padding. No repairs were made to the image.
+  - The built kernel is ARMv6K, SMP, 4 KiB pages; userspace remains targeted
+    at `arm1176jz-s`. The CPU smoke test is only limited compatibility evidence.
+  - The stock boot-partition uImage uses load/entry `0x02000000`; the prepared
+    uImage uses `0x20008000`. The kernel's machine descriptor uses ID 2776
+    (CNS3420VB) and ATAGS offset `0x100`. The complete boot/address/ATAGS
+    handoff remains unverified. Different staging and load addresses alone
+    do not establish incompatibility.
+- Corrected rebuild and validation:
+  - The MPCore toolchain and kernel compiled. Rootfs assembly found a
+    base-files/dnsmasq conflict over `/etc/config/dhcp`; a first-boot UCI
+    script now applies the NAS defaults without duplicate ownership.
+  - The generated kernel configuration now confirms little-endian mode,
+    built-in ext4 and built-in device-mapper. Little-endian selection was
+    missing previously, allowing the generic config to select big-endian.
+  - Newly compiled BusyBox/musl passed the ARM11 MPCore SHA-256 smoke test.
+    The DHCP script passed checks using the new UCI binary under the same
+    CPU emulation, including idempotence on a second run.
+  - The corrected full build completed successfully. All five artifacts
+    were collected into `out/` and passed the offline validator.
+  - SHA-256 checksums, uImage header/payload CRCs and current zImage identity,
+    gzip integrity, and all five read-only ext4 filesystem passes succeeded.
+    The actual kernel ELF is ARM little-endian, soft-float EABI.
+  - Extracted squashfs contains `lvm2`, Dropbear, Samba, block-mount and LuCI,
+    plus the exact current safe first-boot, DHCP-client board setup and
+    DHCP/DNS-disable scripts. Required storage/network drivers are built in.
+  - Hardware boot, bootloader/address handoff and stock-system recovery
+    remain unverified. The installer remains disabled; no NAS flashing or
+    reboot was performed.
 - The stock kernel uses 64 KiB pages. A temporary 64 KiB-aligned GNU tar
   executed on the NAS and preserved a test ACL and user extended attribute
-  in an ext4 archive round trip. A full backup and restore remain unverified.
+  in an ext4 archive round trip. The user subsequently accepted their tested
+  data backup and two-file repair. Recovery metadata and six stock-system
+  images were captured and verified; a stock-system recovery drill remains
+  unverified.
 - Installation remains disabled; the boot chain and recovery procedure are
   not yet verified.

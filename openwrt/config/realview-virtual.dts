@@ -1,0 +1,18 @@
+#include "arm-realview-eb-11mp-ctrevb.dts"
+
+/* The test kernel is uniprocessor; this is not a NAS SMP test. */
+/delete-node/ &MP11_1;
+/delete-node/ &MP11_2;
+/delete-node/ &MP11_3;
+
+&pmu {
+	interrupts = <0 17 IRQ_TYPE_LEVEL_HIGH>;
+	interrupt-affinity = <&MP11_0>;
+};
+
+/* QEMU's fixed SD card does not need the disabled board GPIO controllers. */
+&mmc {
+	/delete-property/ cd-gpios;
+	/delete-property/ wp-gpios;
+	non-removable;
+};

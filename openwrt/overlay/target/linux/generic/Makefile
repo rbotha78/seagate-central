@@ -13,8 +13,7 @@ ARCH:=arm
 BOARD:=generic
 BOARDNAME:=Seagate Central (Cavium CNS3420)
 FEATURES:=squashfs ext4 usb rtc gpio pci
-# The existing ARM1176 toolchain target has not been validated on ARM11 MPCore.
-CPU_TYPE:=arm1176jz-s
+CPU_TYPE:=mpcore
 SUBTARGETS:=generic
 
 KERNEL_PATCHVER:=6.12

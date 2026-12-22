@@ -64,6 +64,10 @@ required=(
   "openwrt/overlay/target/linux/generic/image/Makefile"
   "openwrt/overlay/target/linux/generic/image/seagate-central.mk"
   "openwrt/files/etc/uci-defaults/10-seagate-central"
+  "openwrt/files/lib/functions/seagate.sh"
+  "openwrt/files/etc/board.d/01-seagate-network"
+  "openwrt/files/etc/uci-defaults/11-seagate-dhcp"
+  "openwrt/patches/host/100-inode-bitmap-padding.patch"
 )
 for f in "${required[@]}"; do
   [[ -e "$REPO_ROOT/$f" ]] || { echo "build.sh: missing required file: $f" >&2; exit 1; }
@@ -108,6 +112,15 @@ rm -rf "$OPENWRT_DIR/package/feeds/packages/weechat" \
        "$OPENWRT_DIR/package/feeds/luci/luci-app-weechat"
 
 # --- 4. Kernel config fragment -------------------------------------------------
+log "Installing ext4 image-tool patch ..."
+host_patch_dir="$OPENWRT_DIR/tools/make-ext4fs/patches"
+mkdir -p "$host_patch_dir"
+host_patch="$host_patch_dir/100-inode-bitmap-padding.patch"
+if ! cmp -s "$REPO_ROOT/openwrt/patches/host/100-inode-bitmap-padding.patch" "$host_patch"; then
+  cp "$REPO_ROOT/openwrt/patches/host/100-inode-bitmap-padding.patch" "$host_patch"
+  ( cd "$OPENWRT_DIR" && make tools/make-ext4fs/clean )
+fi
+
 # env/kernel-config is appended to LINUX_KCONFIG_LIST (include/target.mk) and
 # merged last, so these symbols override the generic target defaults.
 log "Installing kernel config fragment -> env/kernel-config ..."
@@ -136,6 +149,8 @@ cp "$REPO_ROOT/openwrt/patches/kernel/120-cns3xxx-drivers.patch"  "$patch_dest/9
 # rootfs (package/base-files/Makefile Package/base-files/install).
 log "Merging base files -> target/linux/generic/base-files/ ..."
 mkdir -p "$OPENWRT_DIR/target/linux/generic/base-files"
+# Remove the former base-files override: dnsmasq owns this configuration.
+rm -f "$OPENWRT_DIR/target/linux/generic/base-files/etc/config/dhcp"
 cp -a "$REPO_ROOT/openwrt/files/." "$OPENWRT_DIR/target/linux/generic/base-files/"
 
 # --- 8. Seed .config -----------------------------------------------------------

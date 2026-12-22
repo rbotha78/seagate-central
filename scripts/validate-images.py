@@ -1,0 +1,102 @@
+#!/usr/bin/env python3
+"""Validate prepared images offline; this does not prove on-device boot."""
+
+import hashlib
+import pathlib
+import struct
+import subprocess
+import sys
+import tempfile
+import zlib
+
+
+def require(condition, message):
+    if not condition:
+        raise ValueError(message)
+
+
+def config(path):
+    return dict(line.split("=", 1) for line in path.read_text().splitlines()
+                if line.startswith("CONFIG_") and "=" in line)
+
+
+def main():
+    root = pathlib.Path(__file__).resolve().parent.parent
+    build = root / "build/openwrt"
+    output = root / "out"
+    target_config = config(build / ".config")
+    require(target_config.get("CONFIG_CPU_TYPE") == '"mpcore"',
+            "Build is not configured for ARM11 MPCore")
+    require(target_config.get("CONFIG_PACKAGE_lvm2") == "y",
+            "LVM userspace is not selected")
+    kernel = build / "build_dir/target-arm_mpcore_musl_eabi/linux-generic_generic"
+    configs = list(kernel.glob("linux-*/.config"))
+    require(len(configs) == 1, "Expected one current kernel configuration")
+    settings = config(configs[0])
+    for name in ("ARCH_CNS3XXX", "MACH_SEAGATE_CENTRAL", "CPU_V6K",
+                 "CPU_LITTLE_ENDIAN", "SMP",
+                 "ATAGS", "EFI_PARTITION", "EXT4_FS", "BLK_DEV_DM",
+                 "SATA_AHCI_PLATFORM", "CNS3XXX_ETH"):
+        require(settings.get("CONFIG_" + name) == "y",
+                name + " is not built into the kernel")
+
+    checked_names = set()
+    for line in (output / "SHA256SUMS").read_text().splitlines():
+        digest, name = line.split("  ", 1)
+        require(pathlib.Path(name).name == name, "Unexpected checksum path")
+        with (output / name).open("rb") as stream:
+            actual = hashlib.sha256()
+            for data in iter(lambda: stream.read(1024 * 1024), b""):
+                actual.update(data)
+        require(actual.hexdigest() == digest, "Checksum mismatch: " + name)
+        checked_names.add(name)
+    require({"seagate-central-kernel.uImage", "seagate-central-rootfs-ext4.img",
+             "seagate-central-rootfs-squashfs.img",
+             "seagate-central-ext4-sysupgrade.img.gz",
+             "seagate-central-squashfs-sysupgrade.img"} <= checked_names,
+            "Required artifacts are missing from SHA256SUMS")
+    image = (output / "seagate-central-kernel.uImage").read_bytes()
+    require(len(image) >= 64, "Truncated uImage")
+    header = struct.unpack(">7I4B32s", image[:64])
+    checked_header = image[:4] + bytes(4) + image[8:64]
+    require(header[0] == 0x27051956, "Invalid uImage magic")
+    require(zlib.crc32(checked_header) & 0xffffffff == header[1],
+            "uImage header CRC mismatch")
+    require(len(image) == 64 + header[3], "uImage size mismatch")
+    require(zlib.crc32(image[64:]) & 0xffffffff == header[6],
+            "uImage payload CRC mismatch")
+    require(image[64:] == (kernel / "zImage").read_bytes(),
+            "uImage does not contain the current build's kernel")
+    require(header[4:6] == (0x20008000, 0x20008000),
+            "uImage addresses do not match the current device profile")
+    subprocess.run(["e2fsck", "-fn", str(output / "seagate-central-rootfs-ext4.img")],
+                   check=True)
+    subprocess.run(["gzip", "-t", str(output / "seagate-central-ext4-sysupgrade.img.gz")],
+                   check=True)
+    with tempfile.TemporaryDirectory(prefix="seagate-image-check-") as temporary:
+        extracted = pathlib.Path(temporary) / "root"
+        subprocess.run([
+            str(build / "staging_dir/host/bin/unsquashfs4"),
+            "-no-progress", "-excludes", "-d", str(extracted),
+            str(output / "seagate-central-rootfs-squashfs.img"), "dev/console",
+        ], check=True)
+        packages = (extracted / "lib/apk/db/installed").read_text()
+        for name in ("lvm2", "dropbear", "samba4-server", "block-mount", "luci"):
+            require("\nP:" + name + "\n" in "\n" + packages,
+                    "Missing rootfs package: " + name)
+        for name in ("etc/uci-defaults/10-seagate-central",
+                     "lib/functions/seagate.sh",
+                     "etc/board.d/01-seagate-network",
+                     "etc/uci-defaults/11-seagate-dhcp"):
+            require((extracted / name).read_bytes() ==
+                    (root / "openwrt/files" / name).read_bytes(),
+                    "Rootfs does not contain current configuration: " + name)
+    print("Offline image validation passed. Boot and recovery remain unverified.")
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except (OSError, ValueError, subprocess.SubprocessError) as exc:
+        print("Image validation failed: {}".format(exc), file=sys.stderr)
+        sys.exit(1)

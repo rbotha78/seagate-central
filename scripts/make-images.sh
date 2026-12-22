@@ -35,12 +35,19 @@ mkdir -p "$OUT_DIR"
 
 shopt -s nullglob
 
-# Locate the kernel build directory (contains zImage and root.<fs> images).
-KDIR="$(dirname "$(find "$BUILD_DIR/build_dir" -maxdepth 3 -name zImage -path '*linux*' 2>/dev/null | head -1)" 2>/dev/null || true)"
-if [[ -z "$KDIR" || ! -d "$KDIR" ]]; then
-  echo "make-images.sh: could not locate kernel build dir (zImage) under $BUILD_DIR/build_dir." >&2
+# Select the current target, not an older toolchain's retained build output.
+ARCH_PACKAGES="$(sed -n 's/^CONFIG_TARGET_ARCH_PACKAGES="\(.*\)"$/\1/p' "$BUILD_DIR/.config")"
+if [[ "$ARCH_PACKAGES" != "arm_mpcore" ]]; then
+  echo "make-images.sh: expected the ARM11 MPCore target; rebuild first." >&2
   exit 1
 fi
+mapfile -t zimages < <(find "$BUILD_DIR/build_dir" -maxdepth 3 -name zImage \
+  -path "$BUILD_DIR/build_dir/target-${ARCH_PACKAGES}_*/linux-generic_generic/zImage")
+if [[ ${#zimages[@]} -ne 1 ]]; then
+  echo "make-images.sh: expected exactly one current target zImage." >&2
+  exit 1
+fi
+KDIR="$(dirname "${zimages[0]}")"
 log "kernel build dir: $KDIR"
 
 # u-boot image parameters (match openwrt/overlay/target/linux/generic/image/seagate-central.mk).
@@ -72,6 +79,9 @@ rootfs_count=0
 for fs in squashfs ext4; do
   src="$KDIR/root.$fs"
   [[ -f "$src" ]] || continue
+  if [[ "$fs" == ext4 ]]; then
+    e2fsck -fn "$src"
+  fi
   cp -a "$src" "$OUT_DIR/seagate-central-rootfs-$fs.img"
   log "rootfs ($fs): root.$fs -> out/seagate-central-rootfs-$fs.img"
   rootfs_count=$((rootfs_count+1))

@@ -65,6 +65,93 @@ account for it to avoid duplication or missing hidden files. A temporary
 64 KiB-aligned GNU tar preserved a test ACL and user extended attribute on
 the data filesystem, but a full backup and restore have not been performed.
 
+### Preparing a data archive
+
+`scripts/backup-stock-data.sh` can preflight and create a data-only GNU tar
+archive on an independent computer. It is not an installer or a full recovery
+backup: the GPT, stock system partitions, LVM metadata, and SPI flash require
+separate backup and restoration procedures.
+
+The script requires the specific GNU tar binary previously tested on the NAS:
+`out/backup-tools/tar-arm-static-64k` locally and `/tmp/tar-arm-static-64k`
+on the NAS. The local binary is gitignored and `/tmp` is temporary; the script
+checks both against the tested SHA-256 and refuses replacements. If either is
+gone, do not substitute an untested build.
+
+The script requires the SSH session itself to run as root; it does not
+elevate a non-root account with sudo. Root SSH with the device-specific key
+has been verified. Legacy SSH options and that key can be supplied to the
+script through a local SSH host alias.
+
+Before using it:
+
+1. Stop **all** clients and services that can write to the data volume, and
+   keep them stopped until comparison completes. There is no snapshot, and
+   the script cannot prove that the filesystem is quiescent.
+2. Resolve and unmount every nested mount under `/Data`, including
+   `/Data/anonftp/Public`, without discarding files hidden beneath those
+   mounts. Unmounting may interrupt stock services. Do not proceed if the
+   underlying directory cannot be safely inspected.
+3. Ensure the output directory is on an independent device with ample free
+   space. The script's estimate includes a 15% data allowance and 6 GiB for
+   separate system backups, but is not a guarantee of available space.
+4. Once root SSH access is established, run a read-only preflight:
+
+   ```sh
+   scripts/backup-stock-data.sh --host root@NAS-IP --output /path/to/backup/seagate-data.tar
+   ```
+
+After preflight succeeds and a separate decision to start is made, use the
+same command with `--run --acknowledge-quiesced`. It streams a PAX archive,
+compares archived content to the source, then writes a SHA-256 checksum.
+An interrupted or failed operation leaves a `.partial` file for inspection;
+existing archives are never intentionally overwritten.
+
+The comparison does **not** independently verify ACLs or extended attributes,
+detect files added after archiving, or prove a restorable backup. The earlier
+metadata round trip covered only a small sample. Restore and verify a backup
+before any installation, and keep the installer disabled until a complete
+recovery procedure is established.
+
+### Comparing a retained archive on WSL
+
+The verifier compares regular-file contents and paths locally on WSL against
+a NAS-generated hash manifest. It writes every mismatch, missing or extra
+path, and source-scan warning to a report instead of stopping at the first
+difference. An interrupted manifest is still compared, but the report marks
+it incomplete; a clean comparison cannot certify files absent from that
+manifest.
+
+The report-capable verifier is copied to
+`<PRIVATE_LOCAL_PATH>`. To copy it again, use
+a new destination filename or check that the destination does not exist:
+
+```sh
+test ! -e <PRIVATE_LOCAL_PATH> &&
+  cp scripts/verify-stock-archive.py <PRIVATE_LOCAL_PATH>
+```
+
+Then in WSL:
+
+```sh
+cd <PRIVATE_LOCAL_PATH>
+python3 verify-seagate-stock-archive-report.py \
+  seagate-source-manifest-v2.partial \
+  seagate-data.tar.partial \
+  --report seagate-data-verification.txt
+```
+
+The report may list content mismatches even when the path sets match. Exit
+status 1 means the scan was incomplete or findings were reported; inspect
+`seagate-data-verification.txt` before deciding whether the archive is
+acceptable. A full content comparison reads the archive and can take hours.
+The verifier prints archive-read percentage, throughput, estimated time
+remaining, and entries processed while it runs.
+The current partial manifest contains all 177,852 scanned entries but has no
+completion marker. The verifier will still compare the entries it contains
+and explicitly report that the scan was incomplete; it will not silently
+declare the backup verified.
+
 ## First-boot behavior
 
 `openwrt/files/etc/uci-defaults/10-seagate-central` runs once on first boot:
@@ -80,6 +167,27 @@ the data filesystem, but a full backup and restore have not been performed.
   files removed from the NAS are not deleted from the backup.
 
 ## Recovery
+
+`tools/capture-recovery-metadata.py` runs as root with stock Python 2.6 and
+streams a small tar containing CRC-validated primary and backup GPT regions,
+disk geometry and offsets, the four SPI flash partitions, current LVM
+metadata, and system layout captures. Its LVM export uses a temporary file
+which is removed after capture. It does not write disk partitions or flash.
+The captured `seagate-recovery-metadata.tar` and checksum are on the Windows
+backup share; their embedded file checksums were verified.
+
+This is **metadata only**, not consistent system-partition images. The stock
+root, configuration and update filesystems remain mounted read-write; capture
+their images offline or using a separately verified quiescence procedure.
+
+An authorized in-band attempt succeeded in remounting `/`, `/usr/config`,
+and `/Update` read-only after stopping syslog; fresh SSH remained available.
+`scripts/backup-stock-system.py` captures sda1-sda5 and sda7 only when all
+their observed mounts are read-only (or absent), checks the NAS stream hash,
+and rereads each persisted image before finalizing it. It does not capture
+swap or the data physical volume. Images go into `seagate-system-images` on
+the Windows share. Keep system mounts read-only throughout capture, and do
+not restore services or mount flags without a separate decision.
 
 No recovery method has been verified. Switching kernel slots alone cannot
 restore the overwritten shared root. If SSH access is lost, recovery may

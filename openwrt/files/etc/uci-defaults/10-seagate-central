@@ -9,6 +9,7 @@
 #   - installs a USB hotplug backup job (rsync /srv/data -> attached USB disk)
 
 . /lib/functions.sh
+. /lib/functions/seagate.sh
 
 report_error() {
     logger -t seagate-central "ERROR: $*"
@@ -43,10 +44,9 @@ if [ ! -b "$DATA_DEV" ] ||
     exit 1
 fi
 
-# fstools compares cached device basenames, so use the canonical dm device
-# rather than either of the LVM symlink representations.
-DATA_DEV=$(readlink -f "$DATA_DEV" 2>/dev/null)
-if [ -z "$DATA_DEV" ] || [ ! -b "$DATA_DEV" ]; then
+# LVM aliases may be separate block nodes, not symlinks. fstools requires
+# the kernel's dm-N basename, obtained from device-mapper sysfs metadata.
+if ! DATA_DEV=$(seagate_data_device); then
     report_error "stock logical volume vg1/lv1 does not resolve to a block device"
     exit 1
 fi
@@ -193,6 +193,7 @@ chmod +x /etc/hotplug.d/block/40-seagate-backup
 cat > /usr/bin/usb-backup.sh <<'BACKUP'
 #!/bin/sh
 # Back up the validated stock data volume to a mounted USB disk (rsync).
+. /lib/functions/seagate.sh
 LOCK=/var/lock/seagate-backup.lock
 report_error() {
     logger -t seagate-backup "ERROR: $*"
@@ -208,9 +209,7 @@ trap 'rmdir "$LOCK"' EXIT
 SRC=/srv/data/
 
 expected_data_source() {
-    expected_device=/dev/vg1/lv1
-    [ -b "$expected_device" ] || expected_device=/dev/mapper/vg1-lv1
-    readlink -f "$expected_device" 2>/dev/null
+    seagate_data_device
 }
 
 EXPECTED_SOURCE=$(expected_data_source)

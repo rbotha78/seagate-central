@@ -15,6 +15,12 @@ the `generic` target plus a community-style CNS3XXX board port.
 - Drive monitoring (`smartmontools`, `hdparm`, `usbutils`)
 - Filesystem support: ext4, vfat, ntfs3, exfat
 
+Ethernet is configured as a **DHCP client** on `eth0` (through `br-lan`).
+DHCPv4/DHCPv6 serving, router advertisements, and the dnsmasq DNS listener are
+disabled: this device is a NAS, not a router. Reserve its address on your
+router if a fixed IP is desired. The rebuilt images contain these defaults;
+on-device networking remains unverified.
+
 ## Repository layout
 
 ```
@@ -32,6 +38,11 @@ seagate/
 ├── scripts/
 │   ├── build.sh                 # reproducible OpenWrt build
 │   ├── make-images.sh           # collect images into out/
+│   ├── build-virtual-kernel.sh  # separate ARM11 RealView test kernel
+│   ├── test-virtual-firmware.py # isolated userspace/service checks
+│   ├── prepare-stock-test-disk.py # guarded stock restore to a USB spare
+│   ├── prepare-openwrt-test-disk.py # guarded OpenWrt boot/root on that spare
+│   ├── backup-stock-data.sh     # guarded stock-data archive
 │   └── install-on-device.sh     # installation safety guard (disabled)
 └── tools/
     └── discover-stock.sh        # stock-firmware inventory (run on the NAS)
@@ -59,19 +70,104 @@ The build layers the device overlay onto a pinned OpenWrt clone in
 `build/openwrt/`, seeds `.config` from `openwrt/config/packages.txt`, applies the
 CNS3XXX kernel patches, and produces images in
 `build/openwrt/bin/targets/generic/generic/`.
+The CPU target is ARM11 MPCore (`mpcore`) with a little-endian kernel.
+Ext4 root support and device-mapper are built in, and a host-tool patch fixes
+inode-bitmap padding in generated ext4 images.
 
 ## Collect build artifacts
 
 ```sh
 scripts/make-images.sh           # gather kernel uImage + rootfs into out/
+python3 scripts/validate-images.py  # check the new images offline
 ```
 
-Artifacts land in `out/` with `SHA256SUMS` for verification. The existing
-artifacts predate the latest LVM and first-boot safety changes.
+Artifacts land in `out/` with `SHA256SUMS` for verification. The current
+rebuilt artifacts passed offline validation and include LVM and the
+first-boot safety changes. This does not establish safe installation or boot.
+
+## Virtual userspace test
+
+Additional host tools: `qemu-system-arm`, `debugfs`, `resize2fs`, `e2fsck`,
+`ssh`, `ssh-keygen`, `openssl`, and `smbclient`.
+
+```sh
+scripts/build-virtual-kernel.sh "$HOME/.cache/seagate-virtual-test"
+python3 scripts/test-virtual-firmware.py "$HOME/.cache/seagate-virtual-test"
+```
+
+This builds a separate RealView ARM11 kernel in the supplied workspace,
+copies the ext4 root filesystem, and creates a disposable SD image with a
+synthetic `vg1/lv1` data volume. A generated SSH key and random root credential
+are added only to the disposable copy. The test checks DHCP-client networking,
+SSH, authenticated LuCI, Samba read/write, LVM mounting, Avahi, rejection of
+unmarked USB backup destinations, and persistence across a clean guest halt followed by a QMP
+hardware reset. QEMU's RealView EB does not implement the guest reboot register;
+the reset is explicit, not a successful NAS reboot test. It uses
+localhost-only forwarded ports and blocks guest access to the external
+network. The VM is stopped afterward; logs and `report.json` remain in the
+workspace. An extracted SMB client can be supplied with `--smbclient PATH`.
+
+The RealView test kernel is uniprocessor and supplies module features
+built-in; incompatible NAS module autoload entries are removed only from
+the disposable copy. This tests firmware userspace, **not** the NAS kernel,
+SMP, CNS3420 drivers, U-Boot handoff, or hardware recovery. Original firmware
+artifacts are not modified by the virtual test.
+
+## Spare-disk boot preparation
+
+Use a disposable SATA disk connected to the build host through USB. Identify
+its exact `/dev/disk/by-id/usb-...` link and byte capacity before authorizing
+erasure. The host system disk and original NAS disk must not be targets.
+
+`scripts/prepare-stock-test-disk.py` defaults to a no-write preflight:
+
+```sh
+sudo -A python3 scripts/prepare-stock-test-disk.py \
+  --device /dev/disk/by-id/usb-YOUR_SPARE \
+  --expected-bytes EXACT_BYTES \
+  --source /path/to/seagate-system-images \
+  --metadata /path/to/seagate-recovery-metadata.tar \
+  --workspace /path/to/private-workspace
+```
+
+After explicit approval to destroy that disk, adding `--erase-spare USB_ID`
+authorizes preparation; `USB_ID` must exactly match the link's basename.
+The tool checks source checksums/filesystems and captured GPT CRCs, rejects
+mounted/non-USB targets and existing host `vg1` groups, and holds a
+device-scoped udev lock during writes. It retains partitions 1–7 and their
+identities, adjusts partition 8 to the spare's capacity, restores and
+readback-verifies six stock images, and creates fresh swap plus an 8 GiB
+ext4 `vg1/lv1` fixture. It does not restore real user data or write SPI.
+The synthetic data directory is writable for share testing, not a production
+permission change. The test volume is deactivated again after the lock is
+released to handle automatic host activation; results remain in `report.json`.
+
+This prepares a **stock recovery/control disk**, not OpenWrt installation.
+Actual NAS boot and recovery still require a separately authorized test.
+The original disk must be disconnected during that test: restored filesystem
+and partition UUIDs and the `vg1/lv1` names can conflict if both are attached.
+The captured U-Boot command loads from internal SATA; booting from the NAS
+USB port is **unverified**. USB attachment to this host does not prove USB
+boot support on the NAS.
+
+The stock spare control test did not obtain a DHCP lease; reinstalling the
+original disk restored normal boot. The user subsequently authorized a
+spare-only OpenWrt experiment. `scripts/prepare-openwrt-test-disk.py` uses the
+stock preparation report, uses a private workspace under the invoking user's
+home, preserves the GPT/data volume and untouched
+partitions, and replaces only the boot filesystem's `uImage` and partition 3.
+It expands and checks a private rootfs copy, adds a test SSH public key, and
+randomizes the root password; use SSH-key access and run `passwd` after the
+first login before using LuCI. Original build artifacts are not modified.
+Without `--write USB_ID`, it prepares/checks copies without disk writes.
+With explicit authorization, it verifies both complete partition readbacks
+and post-lock cleanup. This is still a hardware experiment, not proof of boot.
 
 ## Installation status
 
-**Installation is disabled. Do not flash the existing images.** The observed
+**Installation on the original NAS disk is disabled.** An explicitly
+authorized spare-disk experiment does not approve original-disk installation.
+The observed
 stock root filesystem is live, and bootloader selection and recovery
 have not been verified. A kernel-slot switch alone cannot restore an
 overwritten root filesystem. The captured boot command loads a `uImage` file

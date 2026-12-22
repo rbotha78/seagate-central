@@ -19,7 +19,8 @@ Stock u-boot forces `mem=256M` in the kernel command line, so the firmware is
 sized for a 256 MB ceiling. Keep the package set lean (no Docker/heavy UIs).
 The CPU part `0xb02` identifies ARM11 MPCore, not ARM1176
 ([util-linux CPU table](https://kernel.googlesource.com/pub/scm/utils/util-linux/util-linux/+/01480c61e139bc37ee5df348309c2c6e9b0f63d1/sys-utils/lscpu-arm.c)).
-The existing ARM1176-targeted userspace build is not yet validated on this CPU.
+The current userspace targets MPCore and has passed ARM11 emulation checks;
+this does not validate the NAS kernel or drivers on hardware.
 The proposed OpenWrt kernel configuration uses 4 KiB pages. Binaries built for
 that configuration are not necessarily executable on the 64 KiB-page stock
 kernel; temporary stock-side tools must be linked for 64 KiB pages.
@@ -58,6 +59,15 @@ kernel; temporary stock-side tools must be linked for 64 KiB pages.
 - The proposed kernel's load/entry address is **`0x20008000`**
   (CNS3XXX_HIGH_PHYS_OFFSET); compatibility with the actual boot flow is
   unverified. This differs from the boot command's image staging address.
+- The stock uImage load/entry is `0x02000000`. A later read-only audit found
+  stock System RAM at `0x00000000-0x0fffffff`, with kernel code beginning at
+  `0x00008000`. The restored CNS3XXX source describes a high-address RAM
+  mirror, but that mirror and the proposed kernel's ATAGS/register handoff
+  have not been independently verified on this unit. `/proc/atags` was not
+  readable. Do not infer boot compatibility from userspace VM testing.
+- The stock boot-success script can reset `num_boot_tries` and toggle
+  `current_kernel` after excessive attempts. It was read, not executed;
+  the captured boot command still does not establish automatic fallback.
 - Stock rootfs: plain **ext4** on `/dev/sda3` (`/run/overlay` was empty on this
   unit — not overlayfs).
 
