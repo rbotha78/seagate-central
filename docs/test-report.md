@@ -164,10 +164,11 @@ from booting; a failed network-only test would require serial-console diagnosis.
   - The built kernel is ARMv6K, SMP, 4 KiB pages; userspace remains targeted
     at `arm1176jz-s`. The CPU smoke test is only limited compatibility evidence.
   - The stock boot-partition uImage uses load/entry `0x02000000`; the prepared
-    uImage uses `0x20008000`. The kernel's machine descriptor uses ID 2776
-    (CNS3420VB) and ATAGS offset `0x100`. The complete boot/address/ATAGS
-    handoff remains unverified. Different staging and load addresses alone
-    do not establish incompatibility.
+    uImage used `0x20008000` before the confirmed low-RAM handoff finding.
+    The corrected uImage uses `0x00008000`. The kernel's machine descriptor
+    uses ID 2776 (CNS3420VB) and ATAGS offset `0x100`. The corrected build
+    passed offline validation; the complete low-address boot/address/ATAGS
+    handoff remains unverified on this unit.
 - Corrected rebuild and validation:
   - The MPCore toolchain and kernel compiled. Rootfs assembly found a
     base-files/dnsmasq conflict over `/etc/config/dhcp`; a first-boot UCI

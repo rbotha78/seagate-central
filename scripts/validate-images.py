@@ -67,7 +67,7 @@ def main():
             "uImage payload CRC mismatch")
     require(image[64:] == (kernel / "zImage").read_bytes(),
             "uImage does not contain the current build's kernel")
-    require(header[4:6] == (0x20008000, 0x20008000),
+    require(header[4:6] == (0x00008000, 0x00008000),
             "uImage addresses do not match the current device profile")
     subprocess.run(["e2fsck", "-fn", str(output / "seagate-central-rootfs-ext4.img")],
                    check=True)

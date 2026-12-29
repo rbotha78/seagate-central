@@ -45,7 +45,7 @@ its filesystem. The installer is disabled and performs no writes.
 
 The proposed firmware requires a verified boot and recovery procedure:
 
-- **Kernel:** uImage (zImage wrapped for u-boot), load/entry `0x20008000`.
+- **Kernel:** uImage (zImage wrapped for u-boot), load/entry `0x00008000`.
 - **Rootfs:** OpenWrt squashfs (default) or ext4, per the image profile.
 - **Data partition:** the first-boot script is intended to mount the stock
   LVM volume (`vg1/lv1`) at `/srv/data` and export it as an SMB share. This

@@ -56,9 +56,11 @@ kernel; temporary stock-side tools must be linked for 64 KiB pages.
   with `mem=256M` forced.
 - The captured environment's `bootargs` instead ends in `root=/dev/sda3 rw`;
   the reason for the difference from the running kernel command line is unknown.
-- The proposed kernel's load/entry address is **`0x20008000`**
-  (CNS3XXX_HIGH_PHYS_OFFSET); compatibility with the actual boot flow is
-  unverified. This differs from the boot command's image staging address.
+- The corrected kernel's load/entry address is **`0x00008000`**
+  (`CNS3XXX_HIGH_PHYS_OFFSET=n`); compatibility with the actual boot flow is
+  unverified. `CNS3XXX_HIGH_PHYS_OFFSET` is disabled because the confirmed
+  unit maps its 256 MiB RAM from `0x00000000`; this differs from the boot
+  command's image staging address.
 - The stock uImage load/entry is `0x02000000`. A later read-only audit found
   stock System RAM at `0x00000000-0x0fffffff`, with kernel code beginning at
   `0x00008000`. The restored CNS3XXX source describes a high-address RAM

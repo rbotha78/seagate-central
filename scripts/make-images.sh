@@ -7,7 +7,7 @@
 #   The captured bootcmd loads a uImage file from partition 1. The behavior of
 #   `current_kernel` and recovery remains unverified. The observed command line
 #   uses mem=256M and ATAGS (not device tree); the intended kernel load/entry
-#   address is 0x20008000.
+#   address is 0x00008000.
 #
 # This script gathers the built artifacts into out/ with SHA256 checksums:
 #   - kernel uImage      (zImage wrapped for u-boot)
@@ -52,8 +52,8 @@ log "kernel build dir: $KDIR"
 
 # u-boot image parameters (match openwrt/overlay/target/linux/generic/image/seagate-central.mk).
 UIMAGE_ARCH="arm"
-UIMAGE_LOADADDR="0x20008000"
-UIMAGE_ENTRY="0x20008000"
+UIMAGE_LOADADDR="0x00008000"
+UIMAGE_ENTRY="0x00008000"
 UIMAGE_NAME="Seagate-Central"
 
 # mkimage (u-boot tool) from the OpenWrt host staging dir.
