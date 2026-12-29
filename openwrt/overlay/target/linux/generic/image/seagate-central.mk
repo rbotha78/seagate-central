@@ -5,9 +5,9 @@
 # The captured stock bootcmd loads a uImage file from partition 1; whether
 # current_kernel selects a different path remains unverified.
 # The kernel is an ATAGS-booting zImage wrapped as a uImage; there is
-# no device tree. Load/entry address 0x00008000 matches
-# arch/arm/mach-cns3xxx/Makefile.boot with CNS3XXX_HIGH_PHYS_OFFSET=n
-# (RAM base 0x00000000 + 0x8000), as confirmed by the stock hardware.
+# no device tree. The stock-style low staging address is 0x02000000.
+# The CNS3XXX kernel itself uses low RAM and ATAGS 0x00000100; retain
+# CNS3XXX_HIGH_PHYS_OFFSET=n as confirmed by the stock hardware.
 
 define Device/seagate-central
 	DEVICE_VENDOR := Seagate
@@ -16,8 +16,8 @@ define Device/seagate-central
 	# Kernel: zImage wrapped as a uImage (no compression, no DTB).
 	KERNEL_NAME := zImage
 	KERNEL := kernel-bin | uImage none
-	KERNEL_LOADADDR := 0x00008000
-	KERNEL_ENTRY := 0x00008000
+	KERNEL_LOADADDR := 0x02000000
+	KERNEL_ENTRY := 0x02000000
 	UIMAGE_NAME := Seagate-Central
 
 	# Root filesystem options (squashfs is the default/primary).

@@ -165,7 +165,8 @@ from booting; a failed network-only test would require serial-console diagnosis.
     at `arm1176jz-s`. The CPU smoke test is only limited compatibility evidence.
   - The stock boot-partition uImage uses load/entry `0x02000000`; the prepared
     uImage used `0x20008000` before the confirmed low-RAM handoff finding.
-    The corrected uImage uses `0x00008000`. The kernel's machine descriptor
+    The revised uImage uses stock-style staging `0x02000000` for load/entry.
+    The kernel's machine descriptor
     uses ID 2776 (CNS3420VB) and ATAGS offset `0x100`. The corrected build
     passed offline validation; the complete low-address boot/address/ATAGS
     handoff remains unverified on this unit.
