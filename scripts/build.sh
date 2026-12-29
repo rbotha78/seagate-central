@@ -160,6 +160,8 @@ if [[ $KEEP_CONFIG -eq 0 || ! -f "$OPENWRT_DIR/.config" ]]; then
     echo "CONFIG_HAVE_DOT_CONFIG=y"
     echo "CONFIG_TARGET_generic=y"
     echo "CONFIG_TARGET_generic_generic=y"
+    echo "CONFIG_KERNEL_DEBUG_LL=y"
+    echo "CONFIG_KERNEL_EARLY_PRINTK=y"
     while IFS= read -r line || [[ -n "$line" ]]; do
       line="${line%%#*}"                          # strip comments
       line="${line#"${line%%[![:space:]]*}"}"      # trim leading ws
