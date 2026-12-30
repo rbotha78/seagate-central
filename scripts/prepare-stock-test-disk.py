@@ -158,7 +158,12 @@ class Target:
         if len(disks) != 1:
             raise ValueError("Ambiguous USB target")
         disk = disks[0]
-        if disk["type"] != "disk" or disk["tran"] != "usb" or disk["size"] != self.size:
+        # The USB bridge oscillates between two whole-disk enumerations 48
+        # sectors apart (see the stock report bytes_note). The authorization
+        # pins the smaller enumeration; accept a disk that reports up to 48
+        # sectors more, but never less (images must fit the authorized size).
+        size_ok = self.size <= disk["size"] <= self.size + 48 * 512
+        if disk["type"] != "disk" or disk["tran"] != "usb" or not size_ok:
             raise ValueError("USB target identity/size does not match the authorization")
         if int((self.sysfs / "queue/logical_block_size").read_text()) != 512:
             raise ValueError("USB target must expose 512-byte logical sectors")

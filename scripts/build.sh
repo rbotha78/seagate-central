@@ -60,6 +60,9 @@ required=(
   "openwrt/patches/kernel/110-arm-core-cns3xxx.patch"
   "openwrt/patches/kernel/120-cns3xxx-drivers.patch"
   "openwrt/patches/kernel/130-cns3xxx-entry-debug.patch"
+  "openwrt/patches/kernel/140-cns3xxx-paging-debug.patch"
+  "openwrt/patches/kernel/150-irq-gic-cns3xxx-legacy.patch"
+  "openwrt/patches/kernel/160-gic-timer-debug.patch"
   "openwrt/overlay/target/linux/generic/Makefile"
   "openwrt/overlay/target/linux/generic/generic/target.mk"
   "openwrt/overlay/target/linux/generic/image/Makefile"
@@ -145,6 +148,9 @@ cp "$REPO_ROOT/openwrt/patches/kernel/100-mach-cns3xxx.patch"     "$patch_dest/9
 cp "$REPO_ROOT/openwrt/patches/kernel/110-arm-core-cns3xxx.patch" "$patch_dest/950-arm-core-cns3xxx.patch"
 cp "$REPO_ROOT/openwrt/patches/kernel/120-cns3xxx-drivers.patch"  "$patch_dest/960-cns3xxx-drivers.patch"
 cp "$REPO_ROOT/openwrt/patches/kernel/130-cns3xxx-entry-debug.patch" "$patch_dest/970-cns3xxx-entry-debug.patch"
+cp "$REPO_ROOT/openwrt/patches/kernel/140-cns3xxx-paging-debug.patch" "$patch_dest/980-cns3xxx-paging-debug.patch"
+cp "$REPO_ROOT/openwrt/patches/kernel/150-irq-gic-cns3xxx-legacy.patch" "$patch_dest/990-irq-gic-cns3xxx-legacy.patch"
+cp "$REPO_ROOT/openwrt/patches/kernel/160-gic-timer-debug.patch" "$patch_dest/995-gic-timer-debug.patch"
 
 # --- 7. Base files (rootfs) ----------------------------------------------------
 # The base-files package copies $(GENERIC_PLATFORM_DIR)/base-files/* into the

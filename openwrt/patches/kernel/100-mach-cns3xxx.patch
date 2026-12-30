@@ -1111,7 +1111,7 @@ new file mode 100644
 index 000000000..a4061a9cc
 --- /dev/null
 +++ b/arch/arm/mach-cns3xxx/core.c
-@@ -0,0 +1,410 @@
+@@ -0,0 +1,419 @@
 +// SPDX-License-Identifier: GPL-2.0-only
 +/*
 + * Copyright 1999 - 2003 ARM Limited
@@ -1124,6 +1124,7 @@ index 000000000..a4061a9cc
 +#include <linux/clockchips.h>
 +#include <linux/io.h>
 +#include <linux/irqchip/arm-gic.h>
++#include <linux/irqdomain.h>
 +#include <linux/of.h>
 +#include <linux/of_fdt.h>
 +#include <linux/libfdt_env.h>
@@ -1220,42 +1221,34 @@ index 000000000..a4061a9cc
 +	iotable_init(cns3xxx_io_desc, ARRAY_SIZE(cns3xxx_io_desc));
 +}
 +
++/* GIC irq-domain fwnode; the board has no DTB, so we synthesize one */
++static struct device_node *cns3xxx_gic_np;
++
 +/* used by entry-macro.S */
 +void __init cns3xxx_init_irq(void)
 +{
 +	/*
-+	 * The board boots without a DTB (ATAGS only), so build a minimal
-+	 * GIC device node for the legacy gic_of_init() path.
++	 * The board boots without a DTB (ATAGS only). Build a minimal
++	 * device node purely as the GIC irq-domain fwnode and initialize
++	 * the GIC through the legacy static-mapping path: the distributor
++	 * and CPU interfaces live at fixed VIRT addresses already mapped
++	 * by cns3xxx_map_io(), so no of_iomap()/ioremap() is involved.
 +	 */
-+	struct device_node *gic_np;
-+	struct property *reg_prop;
-+	u32 *reg;
-+
-+	gic_np = kzalloc(sizeof(*gic_np), GFP_KERNEL);
-+	if (!gic_np)
++	cns3xxx_gic_np = kzalloc(sizeof(*cns3xxx_gic_np), GFP_KERNEL);
++	if (!cns3xxx_gic_np)
 +		return;
-+	of_node_init(gic_np);
++	of_node_init(cns3xxx_gic_np);
++	/*
++	 * of_node_init() leaves full_name NULL; irq_domain naming
++	 * dereferences it via kbasename() ("%pfw"), so give it a name.
++	 */
++	cns3xxx_gic_np->full_name = "gic";
++	cns3xxx_gic_np->parent = of_root;
++	of_attach_node(cns3xxx_gic_np);
 +
-+	reg_prop = kzalloc(sizeof(*reg_prop) + 4 * sizeof(u32) + 1,
-+			   GFP_KERNEL);
-+	if (!reg_prop) {
-+		kfree(gic_np);
-+		return;
-+	}
-+	reg_prop->name = "reg";
-+	reg_prop->length = 4 * sizeof(u32);
-+	reg_prop->value = (char *)(reg_prop + 1);
-+	reg = (u32 *)reg_prop->value;
-+	reg[0] = cpu_to_fdt32(CNS3XXX_TC11MP_GIC_DIST_BASE_VIRT);
-+	reg[1] = cpu_to_fdt32(SZ_4K);
-+	reg[2] = cpu_to_fdt32(CNS3XXX_TC11MP_GIC_CPU_BASE_VIRT);
-+	reg[3] = cpu_to_fdt32(SZ_4K);
-+	gic_np->properties = reg_prop;
-+	gic_np->parent = of_root;
-+
-+	of_attach_node(gic_np);
-+
-+	gic_of_init(gic_np, NULL);
++	gic_cns3xxx_legacy_init(cns3xxx_gic_np,
++		IOMEM(CNS3XXX_TC11MP_GIC_DIST_BASE_VIRT),
++		IOMEM(CNS3XXX_TC11MP_GIC_CPU_BASE_VIRT));
 +}
 +
 +void cns3xxx_power_off(void)
@@ -1416,9 +1409,25 @@ index 000000000..a4061a9cc
 +
 +void __init cns3xxx_timer_init(void)
 +{
++	struct irq_fwspec fwspec = {
++		.fwnode		= cns3xxx_gic_np ? &cns3xxx_gic_np->fwnode : NULL,
++		.param_count	= 3,
++		/* SPI: {0, hwirq - 32, type}; timer0 is GIC hwirq 57 */
++		.param		= { 0,
++				      IRQ_CNS3XXX_TIMER0 - IRQ_TC11MP_GIC_START - 32,
++				      IRQ_TYPE_EDGE_RISING },
++	};
++	unsigned int virq;
++
 +	cns3xxx_tmr1 = IOMEM(CNS3XXX_TIMER1_2_3_BASE_VIRT);
 +
-+	__cns3xxx_timer_init(IRQ_CNS3XXX_TIMER0);
++	virq = irq_create_fwspec_mapping(&fwspec);
++	if (!virq) {
++		pr_err("Failed to map timer irq %d\n", IRQ_CNS3XXX_TIMER0);
++		virq = IRQ_CNS3XXX_TIMER0;	/* keep clockevent registration */
++	}
++
++	__cns3xxx_timer_init(virq);
 +}
 +
 +#ifdef CONFIG_CACHE_L2X0

@@ -1,0 +1,48 @@
+--- a/drivers/irqchip/irq-gic.c
++++ b/drivers/irqchip/irq-gic.c
+@@ -1284,6 +1284,32 @@
+ }
+ early_param("irqchip.gicv2_force_probe", gicv2_force_probe_cfg);
+ 
++/*
++ * Legacy, non-DT GIC init for Cavium CNS3XXX. The board boots from
++ * ATAGS without a device tree; the distributor and CPU interfaces are
++ * statically mapped via IOMEM() at fixed VIRT addresses. Bypass
++ * gic_of_setup()/of_iomap() entirely and initialize the GIC directly.
++ */
++void __init gic_cns3xxx_legacy_init(struct device_node *node,
++				    void __iomem *dist_base,
++				    void __iomem *cpu_base)
++{
++	struct gic_chip_data *gic = &gic_data[gic_cnt];
++
++	gic->raw_dist_base = dist_base;
++	gic->raw_cpu_base = cpu_base;
++
++	/*
++	 * Split EOI/Deactivate is for DT-probed setups; this controller
++	 * uses the common EOI path.
++	 */
++	static_branch_disable(&supports_deactivate_key);
++
++	gic_cnt++;
++
++	__gic_init_bases(gic, &node->fwnode);
++}
++
+ static bool gic_check_eoimode(struct device_node *node, void __iomem **base)
+ {
+ 	struct resource cpuif_res;
+--- a/include/linux/irqchip/arm-gic.h
++++ b/include/linux/irqchip/arm-gic.h
+@@ -145,6 +145,10 @@
+  */
+ int gic_of_init(struct device_node *node, struct device_node *parent);
+ 
++/* Legacy, non-DT init for Cavium CNS3XXX: statically mapped GIC. */
++void gic_cns3xxx_legacy_init(struct device_node *node,
++			     void __iomem *dist_base, void __iomem *cpu_base);
++
+ /*
+  * Initialises and registers a non-root or child GIC chip. Memory for
+  * the gic_chip_data structure is dynamically allocated.
