@@ -24,7 +24,7 @@
 +#endif
  		gic_cpu_map[cpu] = cpu_mask;
  
-@@ -520,9 +530,23 @@
+@@ -520,9 +530,24 @@
  	}
  
 +#ifdef CONFIG_DEBUG_CNS3XXX
@@ -34,6 +34,7 @@
  	gic_cpu_config(dist_base, 32, GICD_INT_DEF_PRI);
 +#endif
 +#ifdef CONFIG_DEBUG_CNS3XXX
++	(void)dist_base;
 +	early_print("s");
 +#endif
  
@@ -48,7 +49,7 @@
  
  	return 0;
  }
-@@ -1275,6 +1299,9 @@
+@@ -1275,6 +1300,9 @@
  	ret = gic_init_bases(gic, handle);
  	if (gic == &gic_data[0])
  		gic_smp_init();
