@@ -64,6 +64,8 @@ required=(
   "openwrt/patches/kernel/150-irq-gic-cns3xxx-legacy.patch"
   "openwrt/patches/kernel/160-gic-timer-debug.patch"
   "openwrt/patches/kernel/170-gic-cpu-init-debug.patch"
+  "openwrt/patches/kernel/180-gic-settype-debug.patch"
+  "openwrt/patches/kernel/181-timer-trigger-level.patch"
   "openwrt/overlay/target/linux/generic/Makefile"
   "openwrt/overlay/target/linux/generic/generic/target.mk"
   "openwrt/overlay/target/linux/generic/image/Makefile"
@@ -153,6 +155,8 @@ cp "$REPO_ROOT/openwrt/patches/kernel/140-cns3xxx-paging-debug.patch" "$patch_de
 cp "$REPO_ROOT/openwrt/patches/kernel/150-irq-gic-cns3xxx-legacy.patch" "$patch_dest/990-irq-gic-cns3xxx-legacy.patch"
 cp "$REPO_ROOT/openwrt/patches/kernel/160-gic-timer-debug.patch" "$patch_dest/995-gic-timer-debug.patch"
 cp "$REPO_ROOT/openwrt/patches/kernel/170-gic-cpu-init-debug.patch" "$patch_dest/996-gic-cpu-init-debug.patch"
+cp "$REPO_ROOT/openwrt/patches/kernel/180-gic-settype-debug.patch" "$patch_dest/997-gic-settype-debug.patch"
+cp "$REPO_ROOT/openwrt/patches/kernel/181-timer-trigger-level.patch" "$patch_dest/998-timer-trigger-level.patch"
 
 # --- 7. Base files (rootfs) ----------------------------------------------------
 # The base-files package copies $(GENERIC_PLATFORM_DIR)/base-files/* into the

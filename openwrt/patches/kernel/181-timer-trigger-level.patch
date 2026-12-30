@@ -1,0 +1,11 @@
+--- a/arch/arm/mach-cns3xxx/core.c
++++ b/arch/arm/mach-cns3xxx/core.c
+@@ -301,7 +301,7 @@ void __init cns3xxx_timer_init(void)
+ 		/* SPI: {0, hwirq - 32, type}; timer0 is GIC hwirq 57 */
+ 		.param		= { 0,
+ 				      IRQ_CNS3XXX_TIMER0 - IRQ_TC11MP_GIC_START - 32,
+-				      IRQ_TYPE_EDGE_RISING },
++				      IRQ_TYPE_LEVEL_HIGH },
+ 	};
+ 	unsigned int virq;
+ 

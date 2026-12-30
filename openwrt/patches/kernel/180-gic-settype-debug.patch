@@ -1,0 +1,35 @@
+Diagnostic prints for the timer-IRQ setup failure, guarded by
+CONFIG_DEBUG_CNS3XXX so production builds are unaffected.
+
+gic_set_type (irq-gic.c): print hwirq/type and the gic_configure_irq
+return value. gic_configure_irq (irq-gic-common.c): on failure, print the
+old config value, the intended value and the actual read-back, which
+shows whether the trigger bit stuck.
+
+--- a/drivers/irqchip/irq-gic.c
++++ b/drivers/irqchip/irq-gic.c
+@@ -305,6 +305,9 @@
+ 		return -EINVAL;
+ 
+ 	ret = gic_configure_irq(gicirq, type, base + GIC_DIST_CONFIG);
++#ifdef CONFIG_DEBUG_CNS3XXX
++	pr_info("gic_set_type: hwirq=%ld type=%u ret=%d\n", gicirq, type, ret);
++#endif
+ 	if (ret && gicirq < 32) {
+ 		/* Misconfigured PPIs are usually not fatal */
+ 		pr_warn("GIC: PPI%ld is secure or misconfigured\n", gicirq - 16);
+--- a/drivers/irqchip/irq-gic-common.c
++++ b/drivers/irqchip/irq-gic-common.c
+@@ -64,7 +64,12 @@
+ 	writel_relaxed(val, base + confoff);
+ 	if (readl_relaxed(base + confoff) != val)
+ 		ret = -EINVAL;
++#ifdef CONFIG_DEBUG_CNS3XXX
++	if (ret)
++		pr_info("gic_configure_irq: irq=%u off=0x%x old=0x%08x want=0x%08x got=0x%08x ret=%d\n",
++			irq, confoff, oldval, val, readl_relaxed(base + confoff), ret);
++#endif
+ 
+ 	raw_spin_unlock_irqrestore(&irq_controller_lock, flags);
+ 
+ 	return ret;

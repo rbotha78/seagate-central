@@ -61,17 +61,18 @@
  static bool gic_check_eoimode(struct device_node *node, void __iomem **base)
 --- a/arch/arm/mach-cns3xxx/core.c
 +++ b/arch/arm/mach-cns3xxx/core.c
-@@ -22,6 +22,9 @@
+@@ -22,6 +22,10 @@
  #include <asm/mach/irq.h>
  #include <asm/hardware/cache-l2x0.h>
  //#include <mach/irqs.h>
 +#ifdef CONFIG_DEBUG_CNS3XXX
 +#include <asm/setup.h>
++#include <linux/irq.h>
 +#endif
  #include <linux/platform_data/cns3xxx.h>
  #include "core.h"
  #include <mach/pm.h>
-@@ -305,6 +308,9 @@
+@@ -305,14 +309,25 @@ void __init cns3xxx_timer_init(void)
  	};
  	unsigned int virq;
  
@@ -81,7 +82,13 @@
  	cns3xxx_tmr1 = IOMEM(CNS3XXX_TIMER1_2_3_BASE_VIRT);
  
  	virq = irq_create_fwspec_mapping(&fwspec);
-@@ -313,6 +319,9 @@
++#ifdef CONFIG_DEBUG_CNS3XXX
++	if (virq)
++		pr_info("cns3xxx timer: virq=%u hwirq=%lu\n", virq,
++			irq_get_irq_data(virq)->hwirq);
++#endif
+ 	if (!virq) {
+ 		pr_err("Failed to map timer irq %d\n", IRQ_CNS3XXX_TIMER0);
  		virq = IRQ_CNS3XXX_TIMER0;	/* keep clockevent registration */
  	}
  
