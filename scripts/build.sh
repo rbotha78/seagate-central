@@ -59,6 +59,7 @@ required=(
   "openwrt/patches/kernel/100-mach-cns3xxx.patch"
   "openwrt/patches/kernel/110-arm-core-cns3xxx.patch"
   "openwrt/patches/kernel/120-cns3xxx-drivers.patch"
+  "openwrt/patches/kernel/130-cns3xxx-entry-debug.patch"
   "openwrt/overlay/target/linux/generic/Makefile"
   "openwrt/overlay/target/linux/generic/generic/target.mk"
   "openwrt/overlay/target/linux/generic/image/Makefile"
@@ -135,7 +136,7 @@ cp -a "$REPO_ROOT/openwrt/overlay/target/linux/generic/." "$OPENWRT_DIR/target/l
 
 # --- 6. Kernel patches ---------------------------------------------------------
 # Board patches land in pending-6.12/ (applied after backport/hack/generic
-# patches by include/quilt.mk Kernel/Patch/Default). 940/950/960 sort after
+# patches by include/quilt.mk Kernel/Patch/Default). 940/950/960/970 sort after
 # the existing generic pending patches (which end at 920-).
 log "Installing kernel patches -> target/linux/generic/pending-6.12/ ..."
 patch_dest="$OPENWRT_DIR/target/linux/generic/pending-6.12"
@@ -143,6 +144,7 @@ mkdir -p "$patch_dest"
 cp "$REPO_ROOT/openwrt/patches/kernel/100-mach-cns3xxx.patch"     "$patch_dest/940-mach-cns3xxx.patch"
 cp "$REPO_ROOT/openwrt/patches/kernel/110-arm-core-cns3xxx.patch" "$patch_dest/950-arm-core-cns3xxx.patch"
 cp "$REPO_ROOT/openwrt/patches/kernel/120-cns3xxx-drivers.patch"  "$patch_dest/960-cns3xxx-drivers.patch"
+cp "$REPO_ROOT/openwrt/patches/kernel/130-cns3xxx-entry-debug.patch" "$patch_dest/970-cns3xxx-entry-debug.patch"
 
 # --- 7. Base files (rootfs) ----------------------------------------------------
 # The base-files package copies $(GENERIC_PLATFORM_DIR)/base-files/* into the

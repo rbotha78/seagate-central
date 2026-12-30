@@ -91,7 +91,12 @@ successfully in shell `1399`; the user subsequently attempted a physical boot.
 
 | Check | Method | Result |
 |---|---|---|
-| Current firmware sources | Existing offline validator, all five artifacts | Passed |
+| Entry-trace firmware build | `scripts/build.sh -j 4`; image collection; `python3 scripts/validate-images.py` | Passed |
+| Decompressor diagnostics effective | Merged kernel `.config` has `CONFIG_DEBUG_UNCOMPRESS=y`; compressed-image link includes `debug.o` | Passed |
+| Pre-MMU entry trace | `stext` prints incoming `r0/r1/r2`; linked `printch` and `printhex8` verified | Passed offline |
+| Current diagnostic uImage identity | Header/load address, image and payload SHA-256, payload CRC | Passed; load/entry `0x02000000`, 3,229,816 bytes; payload CRC `d5b2d6ef`, SHA-256 `da0d3b3210f3565d30fa1e17f0b56ebbb185eba316e67e4836341a0084447073`; full uImage SHA-256 `03f83fcdc6582bc006d09eb3c39717dfc5c9d367a57cc9d11a81b3f3ebf874a5` |
+| Prior decompressor diagnostic image on spare | Partitions 1/3 written; whole-partition readbacks passed | Full U-Boot `ext2load` read 3,223,360 bytes; payload CRC matched; decompressor completed, then kernel console went silent |
+| Current entry-trace image on spare | Guarded writer using exact USB by-id alias; complete partition readbacks | Passed; partitions 1 and 3 SHA-256 `280c7ac7c6107ce5bb3b882869300effc1d7a8c6e6bfc6891ce94a3df7ca1ec6` and `6767610210955bdd18aa0e26d88f8f17982dfebf286710d7ea26b373b6ce7e43`; host test volume left inactive |
 | Boot filesystem | Replace `uImage` in a private ext2 copy; export and compare kernel SHA-256 | Passed |
 | Expanded rootfs | 1 GiB private copy; repair resize-inode inconsistency there, then read-only filesystem check | Passed |
 | Test authentication | SSH public key injected; random root password hash, no plaintext credential retained | Prepared; physical login pending |
@@ -99,12 +104,19 @@ successfully in shell `1399`; the user subsequently attempted a physical boot.
 | GPT preserved | Primary/backup CRCs and before/after header/entry identity | Passed |
 | Safe host disconnect state | Unmounted, no active test-volume holders, flushed | Passed |
 | Original build artifacts | Kernel/rootfs SHA-256 unchanged | Passed |
-| Actual OpenWrt NAS boot | Internal spare, original disconnected | No Ethernet link LEDs; orange NAS LED. Boot stage and kernel execution unknown; SSH/data unverified |
+| Actual OpenWrt NAS boot | Internal spare, original disconnected | Full image loaded; decompressor completed; pre-MMU trace printed `R0=00000000 R1=00000ad8 R2=20000100`. Output then ends; root/network/SSH remain unverified |
 
 Partitions 2/4 and the synthetic data volume were retained, but are not claimed
 as automatic fallback. No original-disk or SPI/U-Boot writes were performed by
 the preparation tools. An early SATA/U-Boot failure may also prevent this image
 from booting; a failed network-only test would require serial-console diagnosis.
+The prior physical boot used a decompressor-diagnostic image and printed
+decompressor completion, but the console remained silent afterward even after
+the user temporarily added `earlyprintk` to U-Boot's volatile bootargs. The
+new image's trace confirms kernel entry with `r0=0` and `r1=0x0ad8`; it reports
+`r2=0x20000100`, rather than the expected physical ATAGS address `0x100`.
+The ATAGS contents and subsequent kernel startup, root mount, network, and SSH
+remain unverified.
 
 ## Install
 

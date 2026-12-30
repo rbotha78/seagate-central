@@ -1,0 +1,54 @@
+diff --git a/arch/arm/kernel/head.S b/arch/arm/kernel/head.S
+--- a/arch/arm/kernel/head.S
++++ b/arch/arm/kernel/head.S
+@@ -103,9 +103,50 @@ ENTRY(stext)
+ #endif
+ 	@ ensure svc mode and all interrupts masked
+ 	safe_svcmode_maskall r9
+ 
++#ifdef CONFIG_DEBUG_CNS3XXX
++	mov	r5, r0
++	mov	r6, r1
++	mov	r7, r2
++
++	mov	r0, #'R'
++	bl	printch
++	mov	r0, #'0'
++	bl	printch
++	mov	r0, #'='
++	bl	printch
++	mov	r0, r5
++	bl	printhex8
++	mov	r0, #' '
++	bl	printch
++	mov	r0, #'R'
++	bl	printch
++	mov	r0, #'1'
++	bl	printch
++	mov	r0, #'='
++	bl	printch
++	mov	r0, r6
++	bl	printhex8
++	mov	r0, #' '
++	bl	printch
++	mov	r0, #'R'
++	bl	printch
++	mov	r0, #'2'
++	bl	printch
++	mov	r0, #'='
++	bl	printch
++	mov	r0, r7
++	bl	printhex8
++	mov	r0, #10
++	bl	printch
++
++	mov	r0, r5
++	mov	r1, r6
++	mov	r2, r7
++#endif
++
+ 	mrc	p15, 0, r9, c0, c0		@ get processor id
+ 	bl	__lookup_processor_type		@ r5=procinfo r9=cpuid
+ 	movs	r10, r5				@ invalid processor (r5=0)?
+  THUMB( it	eq )		@ force fixup-able long branch encoding
+ 	beq	__error_p			@ yes, error 'p'

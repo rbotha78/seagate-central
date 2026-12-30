@@ -33,6 +33,9 @@ index 7f47b4f33..65e2c845e 100644
  	default 0xc881f000 if DEBUG_RV1108_UART2
  	default 0xc8821000 if DEBUG_RV1108_UART1
  	default 0xc8912000 if DEBUG_RV1108_UART0
+@@ -1803 +1813 @@
+-	depends on !ARCH_MULTIPLATFORM
++	depends on !ARCH_MULTIPLATFORM || DEBUG_CNS3XXX
 diff --git a/arch/arm/include/asm/elf.h b/arch/arm/include/asm/elf.h
 index 9f21e1703..5f33f2935 100644
 --- a/arch/arm/include/asm/elf.h
