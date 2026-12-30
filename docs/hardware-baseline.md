@@ -52,9 +52,11 @@ kernel; temporary stock-side tools must be linked for 64 KiB pages.
 - Current serial `bdinfo` reports DRAM start `0x00000000`, size
   `0x10000000`, while `boot_params` is `0x20000100`, outside that reported
   bank. `md.l 0x100 0x20` returned ARM instruction words, not an ATAG list.
-  Whether `0x20000000` is a hardware RAM alias remains unresolved; do not
-  redirect `R2` to `0x100` or probe beyond the reported DRAM bank until the
-  address map is established.
+  **Resolved:** `0x20000000` is a hardware RAM alias of `0x00000000`. On the
+  live box `md.l 0x04000000 4` and `md.l 0x24000000 4` both returned the
+  uImage magic `56190527 c18fda1f bb50346b 38483100` at the same offset, so
+  the high window mirrors low RAM and `r2=0x20000100` is a valid ATAGS
+  pointer. Do not redirect `R2` to `0x100`.
 - The captured environment's `bootcmd` is
   `scsi init;ext2load scsi 0:1 0x4000000 uImage;bootm`. It loads a `uImage`
   **file** from partition 1 into `0x04000000`; it does not reference
