@@ -1412,9 +1412,9 @@ index 000000000..a4061a9cc
 +	struct irq_fwspec fwspec = {
 +		.fwnode		= cns3xxx_gic_np ? &cns3xxx_gic_np->fwnode : NULL,
 +		.param_count	= 3,
-+		/* SPI: {0, hwirq - 32, type}; timer0 is GIC hwirq 57 */
++		/* SPI: {0, hwirq - 32, type}; timer0 is GIC ID 89 (SPI 57) */
 +		.param		= { 0,
-+				      IRQ_CNS3XXX_TIMER0 - IRQ_TC11MP_GIC_START - 32,
++				      IRQ_CNS3XXX_TIMER0 - IRQ_TC11MP_GIC_START,
 +				      IRQ_TYPE_EDGE_RISING },
 +	};
 +	unsigned int virq;

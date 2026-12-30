@@ -39,8 +39,8 @@
  {
  	gic_poke_irq(d, GIC_DIST_ENABLE_SET);
 +#ifdef CONFIG_DEBUG_CNS3XXX
-+	if (irqd_to_hwirq(d) == 57)
-+		pr_info("gic_unmask_irq 57: isen=%08x\n",
++	if (irqd_to_hwirq(d) == 89)
++		pr_info("gic_unmask_irq 89: isen=%08x\n",
 +			readl_relaxed(gic_dist_base(d) + GIC_DIST_ENABLE_SET +
 +				      (irqd_to_hwirq(d) / 32) * 4));
 +#endif
