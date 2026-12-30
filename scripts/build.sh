@@ -63,6 +63,7 @@ required=(
   "openwrt/patches/kernel/140-cns3xxx-paging-debug.patch"
   "openwrt/patches/kernel/150-irq-gic-cns3xxx-legacy.patch"
   "openwrt/patches/kernel/160-gic-timer-debug.patch"
+  "openwrt/patches/kernel/170-gic-cpu-init-debug.patch"
   "openwrt/overlay/target/linux/generic/Makefile"
   "openwrt/overlay/target/linux/generic/generic/target.mk"
   "openwrt/overlay/target/linux/generic/image/Makefile"
@@ -151,6 +152,7 @@ cp "$REPO_ROOT/openwrt/patches/kernel/130-cns3xxx-entry-debug.patch" "$patch_des
 cp "$REPO_ROOT/openwrt/patches/kernel/140-cns3xxx-paging-debug.patch" "$patch_dest/980-cns3xxx-paging-debug.patch"
 cp "$REPO_ROOT/openwrt/patches/kernel/150-irq-gic-cns3xxx-legacy.patch" "$patch_dest/990-irq-gic-cns3xxx-legacy.patch"
 cp "$REPO_ROOT/openwrt/patches/kernel/160-gic-timer-debug.patch" "$patch_dest/995-gic-timer-debug.patch"
+cp "$REPO_ROOT/openwrt/patches/kernel/170-gic-cpu-init-debug.patch" "$patch_dest/996-gic-cpu-init-debug.patch"
 
 # --- 7. Base files (rootfs) ----------------------------------------------------
 # The base-files package copies $(GENERIC_PLATFORM_DIR)/base-files/* into the

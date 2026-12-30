@@ -1,0 +1,52 @@
+--- a/drivers/irqchip/irq-gic.c
++++ b/drivers/irqchip/irq-gic.c
+@@ -494,6 +494,10 @@
+ 	unsigned int cpu_mask, cpu = smp_processor_id();
+ 	int i;
+ 
++#ifdef CONFIG_DEBUG_CNS3XXX
++	early_print("r");
++#endif
++
+ 	/*
+ 	 * Setting up the CPU map is only relevant for the primary GIC
+ 	 * because any nested/secondary GICs do not directly interface
+@@ -507,6 +511,9 @@
+ 			return -EINVAL;
+ 
+ 		gic_check_cpu_features();
++#ifdef CONFIG_DEBUG_CNS3XXX
++		early_print("g");
++#endif
+ 		cpu_mask = gic_get_cpumask(gic);
+ 		gic_cpu_map[cpu] = cpu_mask;
+ 
+@@ -520,9 +527,18 @@
+ 	}
+ 
+ 	gic_cpu_config(dist_base, 32, GICD_INT_DEF_PRI);
++#ifdef CONFIG_DEBUG_CNS3XXX
++	early_print("s");
++#endif
+ 
+ 	writel_relaxed(GICC_INT_PRI_THRESHOLD, base + GIC_CPU_PRIMASK);
++#ifdef CONFIG_DEBUG_CNS3XXX
++	early_print("u");
++#endif
+ 	gic_cpu_if_up(gic);
++#ifdef CONFIG_DEBUG_CNS3XXX
++	early_print("v");
++#endif
+ 
+ 	return 0;
+ }
+@@ -1275,6 +1291,9 @@
+ 	ret = gic_init_bases(gic, handle);
+ 	if (gic == &gic_data[0])
+ 		gic_smp_init();
++#ifdef CONFIG_DEBUG_CNS3XXX
++	early_print("w");
++#endif
+ 
+ 	return ret;
+ }
