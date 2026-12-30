@@ -40,6 +40,21 @@ kernel; temporary stock-side tools must be linked for 64 KiB pages.
 - Bootloader: **u-boot** on SPI flash. SPI MTD map: `SPI-UBoot` (192 KB),
   `SPI-UBootEnv1` + `SPI-UBootEnv2` (**dual** env, 32 KB each),
   `SPI-FileSystem` (256 KB).
+- Read-only audit of captured SPI: `mtd0` is U-Boot 2008.10-mpcore
+  (Cirrus SENTINEL v1.3; SHA-256
+  `37fa0b75e63b2532b28d80227af401b1d86e309402619673fc62fc2f61c53d52`).
+  Disassembly at image offset `0x15048` sets board-info `arch_number=0xAD8`
+  and `boot_params=0x20000100` (literal at `0x150EC`). This matches the
+  observed `R1`/`R2`; `boot_params` is compiled into U-Boot, not an
+  environment variable. Both saved environment copies have valid CRCs and
+  contain the observed `bootcmd`/`bootargs`; they differ in redundancy state
+  and `num_boot_tries`.
+- Current serial `bdinfo` reports DRAM start `0x00000000`, size
+  `0x10000000`, while `boot_params` is `0x20000100`, outside that reported
+  bank. `md.l 0x100 0x20` returned ARM instruction words, not an ATAG list.
+  Whether `0x20000000` is a hardware RAM alias remains unresolved; do not
+  redirect `R2` to `0x100` or probe beyond the reported DRAM bank until the
+  address map is established.
 - The captured environment's `bootcmd` is
   `scsi init;ext2load scsi 0:1 0x4000000 uImage;bootm`. It loads a `uImage`
   **file** from partition 1 into `0x04000000`; it does not reference
@@ -65,9 +80,10 @@ kernel; temporary stock-side tools must be linked for 64 KiB pages.
 - The stock uImage load/entry is `0x02000000`. A later read-only audit found
   stock System RAM at `0x00000000-0x0fffffff`, with kernel code beginning at
   `0x00008000`. The restored CNS3XXX source describes a high-address RAM
-  mirror, but that mirror and the proposed kernel's ATAGS/register handoff
-  have not been independently verified on this unit. `/proc/atags` was not
-  readable. Do not infer boot compatibility from userspace VM testing.
+  mirror. The live U-Boot reports `boot_params=0x20000100`, outside its
+  reported DRAM bank; the high mirror and the proposed kernel's ATAGS/register
+  handoff have not been independently verified on this unit. `/proc/atags` was
+  not readable. Do not infer boot compatibility from userspace VM testing.
 - The stock boot-success script can reset `num_boot_tries` and toggle
   `current_kernel` after excessive attempts. It was read, not executed;
   the captured boot command still does not establish automatic fallback.
