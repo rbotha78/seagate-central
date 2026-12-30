@@ -1,6 +1,14 @@
 --- a/drivers/irqchip/irq-gic.c
 +++ b/drivers/irqchip/irq-gic.c
-@@ -1284,6 +1284,32 @@
+@@ -33,6 +33,7 @@
+ #include <linux/of_irq.h>
+ #include <linux/acpi.h>
+ #include <linux/irqdomain.h>
++#include <linux/irq.h>
+ #include <linux/interrupt.h>
+ #include <linux/percpu.h>
+ #include <linux/seq_file.h>
+@@ -1284,6 +1285,48 @@ static int __init gicv2_force_probe_cfg(char *buf)
  }
  early_param("irqchip.gicv2_force_probe", gicv2_force_probe_cfg);
  
@@ -28,6 +36,22 @@
 +	gic_cnt++;
 +
 +	__gic_init_bases(gic, &node->fwnode);
++
++	/*
++	 * The board's platform devices use the vendor IRQ numbers, which are
++	 * the GIC interrupt IDs (identity mapping). Allocate the descriptors
++	 * and map hwirq N to virq N so those legacy numbers keep working.
++	 */
++	if (gic->domain) {
++		int nr = gic->gic_irqs - 16;
++		int ret = irq_alloc_descs(16, 16, nr, -1);
++
++		if (ret < 0) {
++			pr_err("gic: cannot allocate legacy IRQ descriptors (%d)\n", ret);
++		} else {
++			irq_domain_associate_many(gic->domain, 16, 16, nr);
++		}
++	}
 +}
 +
  static bool gic_check_eoimode(struct device_node *node, void __iomem **base)
