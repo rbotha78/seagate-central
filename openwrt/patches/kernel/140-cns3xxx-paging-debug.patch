@@ -27,7 +27,7 @@
 +	/*
 +	 * devicemaps_init() clears every PMD in
 +	 * [VMALLOC_START, FIXADDR_TOP & PMD_MASK). On this board
-+	 * CONFIG_DEBUG_UART_VIRT (0xff000000) falls inside that range, so
++	 * CONFIG_DEBUG_UART_VIRT falls inside that range, so
 +	 * the section mapping head.S set up for the early console is wiped
 +	 * and the next early_print() would fault. Recreate it here so the
 +	 * debug console survives paging_init.

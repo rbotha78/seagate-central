@@ -24,17 +24,14 @@
 +#endif
  		gic_cpu_map[cpu] = cpu_mask;
  
-@@ -520,9 +530,24 @@
+@@ -520,9 +530,21 @@
  	}
  
 +#ifdef CONFIG_DEBUG_CNS3XXX
 +	early_print("p");
 +#endif
-+#ifndef CONFIG_DEBUG_CNS3XXX
  	gic_cpu_config(dist_base, 32, GICD_INT_DEF_PRI);
-+#endif
 +#ifdef CONFIG_DEBUG_CNS3XXX
-+	(void)dist_base;
 +	early_print("s");
 +#endif
  
