@@ -8,7 +8,7 @@
  #include <linux/interrupt.h>
  #include <linux/percpu.h>
  #include <linux/seq_file.h>
-@@ -1284,6 +1285,49 @@ static int __init gicv2_force_probe_cfg(char *buf)
+@@ -1284,6 +1285,60 @@ static int __init gicv2_force_probe_cfg(char *buf)
  }
  early_param("irqchip.gicv2_force_probe", gicv2_force_probe_cfg);
  
@@ -50,7 +50,18 @@
 +		if (ret < 0) {
 +			pr_err("gic: cannot allocate legacy IRQ descriptors (%d)\n", ret);
 +		} else {
++			int i;
++
 +			irq_domain_associate_many(gic->domain, 32, 32, nr);
++			/*
++			 * The hierarchy domain has no .map op: the chip and
++			 * flow handler are installed by .alloc, which calls
++			 * gic_irq_domain_map(). Do the same here, otherwise
++			 * irq_data.chip stays no_irq_chip and request_irq()
++			 * fails with -ENOSYS.
++			 */
++			for (i = 0; i < nr; i++)
++				gic_irq_domain_map(gic->domain, 32 + i, 32 + i);
 +		}
 +	}
 +}

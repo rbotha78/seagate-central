@@ -1,5 +1,5 @@
 # OpenWrt build tree (cloned by scripts/build.sh)
-build/
+build
 
 # Generated images and artifacts
 out/
