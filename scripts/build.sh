@@ -59,14 +59,9 @@ required=(
   "openwrt/patches/kernel/100-mach-cns3xxx.patch"
   "openwrt/patches/kernel/110-arm-core-cns3xxx.patch"
   "openwrt/patches/kernel/120-cns3xxx-drivers.patch"
-  "openwrt/patches/kernel/130-cns3xxx-entry-debug.patch"
-  "openwrt/patches/kernel/140-cns3xxx-paging-debug.patch"
+  "openwrt/patches/kernel/130-arm-mpcore-cpu-arch.patch"
   "openwrt/patches/kernel/150-irq-gic-cns3xxx-legacy.patch"
-  "openwrt/patches/kernel/160-gic-timer-debug.patch"
-  "openwrt/patches/kernel/170-gic-cpu-init-debug.patch"
-  "openwrt/patches/kernel/180-gic-settype-debug.patch"
   "openwrt/patches/kernel/181-timer-trigger-level.patch"
-  "openwrt/patches/kernel/190-timer-tick-debug.patch"
   "openwrt/overlay/target/linux/generic/Makefile"
   "openwrt/overlay/target/linux/generic/generic/target.mk"
   "openwrt/overlay/target/linux/generic/image/Makefile"
@@ -148,17 +143,17 @@ cp -a "$REPO_ROOT/openwrt/overlay/target/linux/generic/." "$OPENWRT_DIR/target/l
 log "Installing kernel patches -> target/linux/generic/pending-6.12/ ..."
 patch_dest="$OPENWRT_DIR/target/linux/generic/pending-6.12"
 mkdir -p "$patch_dest"
+# Drop board patches from an earlier run (numbering/names can change; upstream
+# pending patches end at 920-, so everything 940-999 belongs to this repo).
+for n in 940 950 960 970 980 990 995 996 997 998 999; do
+  rm -f "$patch_dest/$n"-*.patch
+done
 cp "$REPO_ROOT/openwrt/patches/kernel/100-mach-cns3xxx.patch"     "$patch_dest/940-mach-cns3xxx.patch"
 cp "$REPO_ROOT/openwrt/patches/kernel/110-arm-core-cns3xxx.patch" "$patch_dest/950-arm-core-cns3xxx.patch"
 cp "$REPO_ROOT/openwrt/patches/kernel/120-cns3xxx-drivers.patch"  "$patch_dest/960-cns3xxx-drivers.patch"
-cp "$REPO_ROOT/openwrt/patches/kernel/130-cns3xxx-entry-debug.patch" "$patch_dest/970-cns3xxx-entry-debug.patch"
-cp "$REPO_ROOT/openwrt/patches/kernel/140-cns3xxx-paging-debug.patch" "$patch_dest/980-cns3xxx-paging-debug.patch"
+cp "$REPO_ROOT/openwrt/patches/kernel/130-arm-mpcore-cpu-arch.patch" "$patch_dest/970-arm-mpcore-cpu-arch.patch"
 cp "$REPO_ROOT/openwrt/patches/kernel/150-irq-gic-cns3xxx-legacy.patch" "$patch_dest/990-irq-gic-cns3xxx-legacy.patch"
-cp "$REPO_ROOT/openwrt/patches/kernel/160-gic-timer-debug.patch" "$patch_dest/995-gic-timer-debug.patch"
-cp "$REPO_ROOT/openwrt/patches/kernel/170-gic-cpu-init-debug.patch" "$patch_dest/996-gic-cpu-init-debug.patch"
-cp "$REPO_ROOT/openwrt/patches/kernel/180-gic-settype-debug.patch" "$patch_dest/997-gic-settype-debug.patch"
 cp "$REPO_ROOT/openwrt/patches/kernel/181-timer-trigger-level.patch" "$patch_dest/998-timer-trigger-level.patch"
-cp "$REPO_ROOT/openwrt/patches/kernel/190-timer-tick-debug.patch" "$patch_dest/999-timer-tick-debug.patch"
 
 # --- 7. Base files (rootfs) ----------------------------------------------------
 # The base-files package copies $(GENERIC_PLATFORM_DIR)/base-files/* into the
@@ -176,8 +171,8 @@ if [[ $KEEP_CONFIG -eq 0 || ! -f "$OPENWRT_DIR/.config" ]]; then
     echo "CONFIG_HAVE_DOT_CONFIG=y"
     echo "CONFIG_TARGET_generic=y"
     echo "CONFIG_TARGET_generic_generic=y"
-    echo "CONFIG_KERNEL_DEBUG_LL=y"
-    echo "CONFIG_KERNEL_EARLY_PRINTK=y"
+    echo "# CONFIG_KERNEL_DEBUG_LL is not set"
+    echo "# CONFIG_KERNEL_EARLY_PRINTK is not set"
     while IFS= read -r line || [[ -n "$line" ]]; do
       line="${line%%#*}"                          # strip comments
       line="${line#"${line%%[![:space:]]*}"}"      # trim leading ws

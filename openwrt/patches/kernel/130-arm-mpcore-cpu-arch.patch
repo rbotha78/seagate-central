@@ -1,0 +1,20 @@
+--- a/arch/arm/kernel/setup.c
++++ b/arch/arm/kernel/setup.c
+@@ -252,6 +252,17 @@
+ 		/* Revised CPUID format. Read the Memory Model Feature
+ 		 * Register 0 and check for VMSAv7 or PMSAv7 */
+ 		unsigned int mmfr0 = read_cpuid_ext(CPUID_EXT_MMFR0);
++		/*
++		 * ARM11 MPCore reports ID_MMFR0 = 0x01100103 (TRM r2p0 CP15
++		 * reset values); [3:0] >= 3 trips the ARMv7 test below. The
++		 * core is ARMv6K and does not implement ID_ISAR5/ISAR6/PFR2,
++		 * so cpuid_init_hwcaps() would read unimplemented CP15
++		 * registers and abort on an undefined instruction. Force
++		 * ARMv6 for MPCore.
++		 */
++		if ((read_cpuid_id() & ARM_CPU_PART_MASK) == ARM_CPU_PART_ARM11MPCORE)
++			cpu_arch = CPU_ARCH_ARMv6;
++		else
+ 		if ((mmfr0 & 0x0000000f) >= 0x00000003 ||
+ 		    (mmfr0 & 0x000000f0) >= 0x00000030)
+ 			cpu_arch = CPU_ARCH_ARMv7;
