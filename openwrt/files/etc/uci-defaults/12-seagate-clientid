@@ -1,0 +1,23 @@
+#!/bin/sh
+# Preserve the stock firmware's DHCP client identifier so the NAS keeps its
+# existing DHCP lease/address. The stock DHCP client sent option 61 as
+# "01:<ethernet MAC>" (hardware type 1 = Ethernet). OpenWrt's default derives
+# the client id from its DUID (ff...) instead, which yields a different lease.
+# Runs on first boot from /etc/uci-defaults, after 82_config_generate wrote
+# /etc/config/network from board.json.
+
+mac="$(cat /sys/class/net/eth0/address 2>/dev/null)"
+case "$mac" in
+	[0-9a-f][0-9a-f]:[0-9a-f][0-9a-f]:[0-9a-f][0-9a-f]:[0-9a-f][0-9a-f]:[0-9a-f][0-9a-f]:[0-9a-f][0-9a-f])
+		;;
+	*)
+		exit 0
+		;;
+esac
+
+uci -q batch <<EOF || exit 1
+set network.lan.clientid='01:$mac'
+commit network
+EOF
+
+exit 0
