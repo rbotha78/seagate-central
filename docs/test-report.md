@@ -1,8 +1,13 @@
 # Test Report — Seagate Central (CNS3420) Firmware
 
-Offline build/image and on-device verification results. Installation is currently disabled; do not
-flash until a safe installation and recovery procedure has been verified.
-Record actual results, not just intentions.
+Offline build/image and on-device verification results. Record actual results,
+not just intentions.
+
+**Status (2026-12-31):** OpenWrt 25.12.6 (Linux 6.12.112) boots to userspace
+from the spare test disk (internal SATA bay, original disk removed), brings up
+Ethernet + DHCP, SSH, LuCI and the SMB share — see "Physical bring-up" below.
+Installation on the original NAS disk is still disabled; SPI flashing is not
+part of the verified procedure.
 
 ## Build & image
 
@@ -122,39 +127,81 @@ ARM instructions rather than ATAGS. Whether `0x20000000` is a valid RAM mirror
 remains unverified, as do subsequent kernel startup, root mount, network, and
 SSH.
 
+## Physical bring-up (spare disk, 2026-12-30/31)
+
+Test unit: spare Samsung HM500JI in the internal SATA bay, original disk
+removed; stock SPI U-Boot unchanged. Boot path at the `Whitney #` prompt:
+volatile RAM patch `nm 0x2221c` = `4b1ca0e3` (advances the AHCI wait, see
+below), then `scsi init` → `ext2load scsi 0:1 0x4000000 uImage` → `bootm`.
+Bring-up fixes that are now part of the kernel patch set:
+
+| Subsystem | Result |
+|---|---|
+| GIC / timer / SMP | GIC legacy identity mapping (virq == GIC ID, SPIs 32..95); timer fwspec hwirq 89 + `IRQ_TYPE_LEVEL_HIGH`; 2 CPUs up, 277.70 BogoMIPS |
+| ARMv6 | ARM11MPCORE forced to `CPU_ARCH_ARMv6` (bogus ARMv7 MMFR0 path) |
+| PCIe | Both ports report no link; init skipped instead of hanging |
+| SATA (AHCI) | Spare disk, 8 partitions, root ext4 on sda3, LVM `vg1/lv1` → `/srv/data` (`dm-0`) |
+| Ethernet | 6.12 PHY core + `PHY_POLL` (status IRQ never fires on this board): `eth0: link up, speed 1000 Mb/s, full duplex`, `br-lan` forward |
+| DHCP | `ifstatus lan` up, <PRIVATE_LAN_IP>/24, gw <PRIVATE_LAN_IP>; stock client-id `01:<MAC>` via `12-seagate-clientid` (OpenWrt default DUID-derived id gave a different lease) |
+| SSH (dropbear) | test key login from host works |
+| LuCI | login works with a root password set via `passwd` (installer randomizes the hash; no default password) |
+| SMB (`samba4`) | `<PRIVATE_NETWORK_SHARE>` guest share over `/srv/data`. Note: `smb.conf` `interfaces=<ip>` is generated at start — after an IP change run `/etc/init.d/samba4 restart` |
+| Production cleanup build | no `CONFIG_DEBUG_CNS3XXX` markers/prints; fresh install boots clean (dmesg has no debug lines); DHCP stock lease with no manual uci |
+
+Known cosmetic issues: GPT "Alternate header not at end of disk" warning (the
+prepared spare's 8 GiB partition shrinks the usable range — harmless);
+`jitterentropy_rng` init fails (no compliant host timer; module unused);
+`poweroff` prints `powering system down...` but does not cut power (SoC
+hibernate write only) and ~30 s later RCU warns while trying to queue work on
+the stopped CPU — data is already synced by then, so switching off is safe;
+a WFI park in `cns3xxx_power_off` addresses the warning.
+
+## U-Boot AHCI timeout (SPI fix, prepared — not flashed)
+
+`scripts/patch-uboot-ahci-timeout.py` turns the captured stock SPI-UBoot
+image (`spi/mtd0.bin`, sha256 `37fa0b75…`) into a fixed image by changing the
+AHCI command-wait constant at 0x2221c from `mov r1, #300` (300 ms) to
+`mov r1, #0x4b00` (19200 ms) — the same change as the volatile RAM patch
+`nm 0x2221c = 4b1ca0e3` that made `scsi init` succeed. Exactly one byte
+differs (0x2221d: 0x1f → 0x1c); output sha256
+`a76ebf07…` (192 KiB). If flashed to `SPI-UBoot` (mtd0), the stock `bootcmd`
+(`scsi init;ext2load scsi 0:1 0x4000000 uImage;bootm`) should autoboot with
+no console interaction and no RAM patch. Flashing SPI is **not yet done**:
+separate authorization, and failure would need an SPI programmer to recover.
+
 ## Install
 
 | Check | Method | Result |
 |---|---|---|
 | Independent backup and restoration verified | procedure to be established | ☐ |
-| Bootloader slot mapping verified | procedure to be established | ☐ |
-| Safe installation procedure verified | procedure to be established | ☐ |
+| Bootloader slot mapping verified | captured `bootcmd` loads `uImage` from partition 1; stock GPT preserved | Passed (read-only) |
+| Safe installation procedure verified | `prepare-openwrt-test-disk.py` on the spare only; original-disk installation disabled | Passed for the spare; ☐ for the original disk |
 
 ## Boot
 
 | Check | Method | Result |
 |---|---|---|
-| NAS boots new firmware | reboot, SSH in | ☐ |
-| Correct kernel (6.12) | `uname -a` | ☐ |
-| Full RAM visible | `free` | ☐ |
-| Data partition mounted at `/srv/data` | `mount` | ☐ |
-| User data intact | spot-check files | ☐ |
+| NAS boots new firmware | power-on via U-Boot prompt (RAM patch), spare disk | Passed — fresh install + reboot confirmed |
+| Correct kernel (6.12) | `uname -a` | Passed — `6.12.112` SMP armv6l |
+| Full RAM visible | `free` | Passed — 249,484 kB total (~244 MiB of 256 MiB) |
+| Data partition mounted at `/srv/data` | `mount` | Passed — `/dev/dm-0` ext4 |
+| User data intact | fixture read/write on the 8 GiB test volume | Passed (synthetic fixture; real user data not part of the spare test) |
 
 ## Services
 
 | Check | Method | Result |
 |---|---|---|
-| SSH (dropbear) reachable | `ssh admin@NAS` | ☐ |
-| LuCI web UI loads | `http://NAS/` | ☐ |
-| SMB share visible from client | client browse / `smbclient -L` | ☐ |
-| Avahi/Bonjour discovery | client sees NAS via mDNS | ☐ |
+| SSH (dropbear) reachable | `ssh root@<ip>` with injected key | Passed |
+| LuCI web UI loads | `http://<PRIVATE_LAN_IP>/`, root login | Passed |
+| SMB share visible from client | guest access to `<PRIVATE_NETWORK_SHARE>` | Passed (after samba4 restart once IP settled) |
+| Avahi/Bonjour discovery | client sees NAS via mDNS | Not tested (`avahi-daemon` running) |
 | rsync USB-backup job runs | plug USB, verify backup | ☐ |
 
 ## Resilience
 
 | Check | Method | Result |
 |---|---|---|
-| Reboot loop (3×) | repeated reboots | ☐ |
+| Reboot loop (3×) | repeated reboots | ☐ (one reboot after fresh install verified) |
 | Power-cut during normal op | cut power, confirm boot | ☐ |
 | Recovery drill | restore stock system from independent backup | ☐ |
 
@@ -215,3 +262,6 @@ SSH.
   unverified.
 - Installation remains disabled; the boot chain and recovery procedure are
   not yet verified.
+- Update 2026-12-31: boot chain now verified on the spare disk (see Physical
+  bring-up). Original-disk installation is still disabled; it needs an
+  independent restorable backup and a verified recovery procedure.

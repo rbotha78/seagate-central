@@ -1111,7 +1111,7 @@ new file mode 100644
 index 000000000..a4061a9cc
 --- /dev/null
 +++ b/arch/arm/mach-cns3xxx/core.c
-@@ -0,0 +1,419 @@
+@@ -0,0 +1,433 @@
 +// SPDX-License-Identifier: GPL-2.0-only
 +/*
 + * Copyright 1999 - 2003 ARM Limited
@@ -1136,6 +1136,8 @@ index 000000000..a4061a9cc
 +#include <asm/mach/irq.h>
 +#include <asm/hardware/cache-l2x0.h>
 +//#include <mach/irqs.h>
++#include <asm/barrier.h>
++#include <linux/irqflags.h>
 +#include <linux/platform_data/cns3xxx.h>
 +#include "core.h"
 +#include <mach/pm.h>
@@ -1263,6 +1265,18 @@ index 000000000..a4061a9cc
 +	clkctrl |= (0x5 << 9);		/* Hibernate */
 +	writel(clkctrl, pm_base + PM_SYS_CLK_CTRL_OFFSET);
 +
++	/*
++	 * The hibernate mode alone does not stop the chip while the kernel
++	 * keeps running (machine_power_off() has already disabled IRQs and
++	 * stopped the secondary CPU via smp_send_stop()). Returning from
++	 * here leaves CPU0 alive in a half-shutdown state and an RCU
++	 * warning fires ~30 s later when it tries to queue irq_work on the
++	 * offline CPU. Park this CPU in WFI instead; that also lets the
++	 * hibernate mode actually take effect.
++	 */
++	local_irq_disable();
++	for (;;)
++		wfi();
 +}
 +
 +/*

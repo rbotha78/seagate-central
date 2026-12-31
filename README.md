@@ -15,11 +15,12 @@ the `generic` target plus a community-style CNS3XXX board port.
 - Drive monitoring (`smartmontools`, `hdparm`, `usbutils`)
 - Filesystem support: ext4, vfat, ntfs3, exfat
 
-Ethernet is configured as a **DHCP client** on `eth0` (through `br-lan`).
-DHCPv4/DHCPv6 serving, router advertisements, and the dnsmasq DNS listener are
-disabled: this device is a NAS, not a router. Reserve its address on your
-router if a fixed IP is desired. The rebuilt images contain these defaults;
-on-device networking remains unverified.
+Ethernet is configured as a **DHCP client** on `eth0` (through `br-lan`); the
+first boot sets the DHCP client-id to the stock firmware's `01:<MAC>` so the
+NAS receives its existing lease. DHCPv4/DHCPv6 serving, router advertisements,
+and the dnsmasq DNS listener are disabled: this device is a NAS, not a router.
+Reserve its address on your router if a fixed IP is desired. All of this is
+verified on the spare-disk test unit (see `docs/test-report.md`).
 
 ## Repository layout
 
@@ -32,7 +33,7 @@ seagate/
 │   └── test-report.md           # on-device verification results
 ├── openwrt/
 │   ├── config/                  # kernel config fragment + package list
-│   ├── patches/kernel/          # CNS3XXX kernel port (3 patches)
+│   ├── patches/kernel/          # CNS3XXX kernel port (mach, arm core, drivers, GIC legacy, timer, ARMv6 fix)
 │   ├── files/                   # base-files (first-boot uci-defaults)
 │   └── overlay/target/linux/generic/   # target profile + image device
 ├── scripts/
@@ -42,6 +43,7 @@ seagate/
 │   ├── test-virtual-firmware.py # isolated userspace/service checks
 │   ├── prepare-stock-test-disk.py # guarded stock restore to a USB spare
 │   ├── prepare-openwrt-test-disk.py # guarded OpenWrt boot/root on that spare
+│   ├── patch-uboot-ahci-timeout.py  # patched SPI-UBoot image (AHCI wait 19 s)
 │   ├── backup-stock-data.sh     # guarded stock-data archive
 │   └── install-on-device.sh     # installation safety guard (disabled)
 └── tools/
@@ -82,8 +84,10 @@ python3 scripts/validate-images.py  # check the new images offline
 ```
 
 Artifacts land in `out/` with `SHA256SUMS` for verification. The current
-rebuilt artifacts passed offline validation and include LVM and the
-first-boot safety changes. This does not establish safe installation or boot.
+artifacts are the production cleanup build (debug markers removed): built and
+offline-validated, then installed on the spare test disk where OpenWrt boots
+to userspace with working Ethernet/DHCP, SSH, LuCI and SMB — see
+`docs/test-report.md`. Installation is still spare-disk only.
 
 ## Virtual userspace test
 
@@ -179,4 +183,6 @@ drive and connecting it to a computer with a powered USB-to-SATA adapter.
 The NAS USB port is for external drives, not connection to a computer.
 
 See `docs/storage-layout.md` for the observed partition map and safeguards.
-On-device functionality remains unverified; see `docs/test-report.md`.
+On-device status: OpenWrt boots from the spare test disk and serves SSH, LuCI
+and SMB; see `docs/test-report.md` for the verified checks and the remaining
+unknowns (original-disk install, recovery drill, resilience tests).
