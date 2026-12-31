@@ -191,11 +191,11 @@ The cns3xxx LED driver exposes `/proc/cns3xxx/leds` (0 off, 1 solid green,
 interface hotplug script (`openwrt/files/etc/hotplug.d/iface/90-seagate-led`)
 writes `1` (solid green) when the `lan` interface comes up (address
 assigned) and `4` again if it goes down, matching the stock firmware's
-"solid green when ready" behaviour. Writing the proc file works on the
-running box (tested 1/4 toggles); the boot-to-solid transition needs the
-next image.
+"solid green when ready" behaviour. Verified: proc writes toggle 1/4 on the
+running box; after the 18:52 flash the LED reads back `current state: 1`
+(solid green) following the lan ifup event.
 
-## Reinstall behaviour (config persistence — prepared, device test pending)
+## Reinstall behaviour (config persistence — verified 2026-12-31)
 
 `scripts/prepare-openwrt-test-disk.py` captures the previous installation's
 configuration across a flash: it tars the OpenWrt keep list (`/etc/config/`,
@@ -210,6 +210,15 @@ SSH host key thus survive a flash. The board's uci-defaults scripts
 idempotent, so they do not overwrite restored values; a fresh spare (no old
 OpenWrt root) still gets the defaults, dropbear-generated keys and a random
 root password.
+
+Verified on the 18:52 flash: installer wrote `sysupgrade.tgz` (12,784 B,
+`etc/config/{network,system,firewall,samba4,...}`, dropbear keys, shadow…),
+boot restored it — hostname `seagate-central`, old dropbear host keys (mtime
+from the previous install) and root password intact, `/sysupgrade.tgz`
+consumed — box back at <PRIVATE_LAN_IP>. (The report's
+`preserved_ssh_host_keys` was empty because the fallback detector looked for
+PEM text; dropbear keys are binary, detector fixed — the tar carried them in
+any case.)
 
 ## Install
 
@@ -236,7 +245,7 @@ root password.
 | SSH (dropbear) reachable | `ssh root@<ip>` with injected key | Passed |
 | LuCI web UI loads | `http://<PRIVATE_LAN_IP>/`, root login | Passed |
 | SMB share visible from client | guest access to `<PRIVATE_NETWORK_SHARE>` | Passed (after samba4 restart once IP settled) |
-| Avahi/Bonjour discovery | responder: `avahi-resolve-host-name` on NAS + unicast mDNS query from container; client browse not tested | Responder verified: `seagate-central.local` → <PRIVATE_LAN_IP> (A record in mDNS reply on 5353). `smb.service` added (advertises `_smb._tcp` port 445 + `_device-info._tcp`); LAN-client browse/bonjour listing untested |
+| Avahi/Bonjour discovery | mDNS responder + advertised service on the NAS (client browse untested) | Verified on box: `seagate-central.local` → <PRIVATE_LAN_IP> answered on 5353; avahi log: `Loading service file /etc/avahi/services/smb.service`, `Service "Seagate Central (seagate-central)" … successfully established`. LAN-client browse/bonjour listing untested |
 | rsync USB-backup job runs | plug USB, verify backup | ☐ |
 
 ## Resilience

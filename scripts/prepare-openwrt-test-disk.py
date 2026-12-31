@@ -166,7 +166,8 @@ def main():
     for key_name in ("dropbear_ed25519_host_key", "dropbear_rsa_host_key",
                      "dropbear_ecdsa_host_key"):
         blob = read_device_file(args.device, 3, "/etc/dropbear/" + key_name)
-        if blob and len(blob) > 16 and b"PRIVATE KEY" in blob:
+        # dropbear host keys are in its own (binary) format, not PEM text.
+        if blob and len(blob) > 16:
             preserved_keys[key_name] = blob
     preserved_hash = None
     old_shadow = read_device_file(args.device, 3, "/etc/shadow")
