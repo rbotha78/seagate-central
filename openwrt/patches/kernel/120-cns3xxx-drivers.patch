@@ -1243,7 +1243,7 @@ new file mode 100644
 index 000000000..4a717a808
 --- /dev/null
 +++ b/drivers/net/ethernet/cavium/cns3xxx_eth.c
-@@ -0,0 +1,2008 @@
+@@ -0,0 +1,2043 @@
 +/*
 + * Cavium CNS3xxx Gigabit driver for Linux
 + *
@@ -1793,6 +1793,17 @@ index 000000000..4a717a808
 +	spin_lock_irqsave(&mdio_lock, flags);
 +	ret = cns3xxx_mdio_cmd(bus, phy_id, location, 0, 0);
 +	spin_unlock_irqrestore(&mdio_lock, flags);
++#ifdef CONFIG_DEBUG_CNS3XXX
++	{
++		static int dbg_mdio_reads;
++
++		if (dbg_mdio_reads < 40) {
++			dbg_mdio_reads++;
++			printk(KERN_INFO "mdio_read: phy %d reg %d = %04x\n",
++			       phy_id, location, ret & 0xffff);
++		}
++	}
++#endif
 +	return ret;
 +}
 +
@@ -1849,6 +1860,10 @@ index 000000000..4a717a808
 +	struct port *port = netdev_priv(dev);
 +	struct phy_device *phydev = port->phydev;
 +
++#ifdef CONFIG_DEBUG_CNS3XXX
++	printk(KERN_INFO "%s: adjust_link: link=%d speed=%d duplex=%d\n",
++	       dev->name, phydev->link, phydev->speed, phydev->duplex);
++#endif
 +	if (!phydev->link) {
 +		if (port->speed) {
 +			port->speed = 0;
@@ -1890,6 +1905,16 @@ index 000000000..4a717a808
 +	struct sw *sw = netdev_priv(dev);
 +	u32 cfg;
 +	u32 stat = __raw_readl(&sw->regs->intr_stat);
++#ifdef CONFIG_DEBUG_CNS3XXX
++	{
++		static int dbg_stat;
++
++		if (dbg_stat < 8) {
++			dbg_stat++;
++			printk(KERN_INFO "eth_stat_irq: stat=%08x\n", stat);
++		}
++	}
++#endif
 +	__raw_writel(0xffffffff, &sw->regs->intr_stat);
 +
 +	if (stat & MAC2_RX_ERROR)
@@ -2572,6 +2597,11 @@ index 000000000..4a717a808
 +	temp &= ~(PORT_DISABLE);
 +	__raw_writel(temp, &sw->regs->mac_cfg[port->id]);
 +
++#ifdef CONFIG_DEBUG_CNS3XXX
++	printk(KERN_INFO "eth%d open: mac_cfg=%08x bmsr=%04x bmcr=%04x\n",
++	       port->id, temp, phy_read(port->phydev, MII_BMSR),
++	       phy_read(port->phydev, MII_BMCR));
++#endif
 +	ports_open++;
 +	netif_carrier_on(dev);
 +
@@ -3142,7 +3172,12 @@ index 000000000..4a717a808
 +			goto free_ports;
 +		}
 +
-+		port->phydev->irq = PHY_MAC_INTERRUPT;
++		/*
++		 * The MAC status-change IRQ never fires on this board, and the
++		 * 6.12 PHY core runs no state machine for PHY_MAC_INTERRUPT
++		 * (no polling). Poll the PHY status over MDIO instead.
++		 */
++		port->phydev->irq = PHY_POLL;
 +
 +		if ((err = register_netdev(dev))) {
 +			phy_disconnect(port->phydev);
