@@ -153,10 +153,13 @@ set:
 Known cosmetic issues: GPT "Alternate header not at end of disk" warning (the
 prepared spare's 8 GiB partition shrinks the usable range — harmless);
 `jitterentropy_rng` init fails (no compliant host timer; module unused);
-`poweroff` prints `powering system down...` but does not cut power (SoC
-hibernate write only) and ~30 s later RCU warns while trying to queue work on
-the stopped CPU — data is already synced by then, so switching off is safe;
-a WFI park in `cns3xxx_power_off` addresses the warning.
+`poweroff` writes the SoC hibernate state and does not cut board power, so
+the switch still has to be turned off after the console goes quiet. The
+earlier post-shutdown RCU warning (irq_work to the stopped CPU) is fixed by
+the WFI park in `cns3xxx_power_off` (`local_irq_disable(); for(;;) wfi();`):
+with that build installed, `poweroff` is silent after `powering system
+down...`, and power-cycling boots OpenWrt again with no manual intervention
+(verified 2026-12-31).
 
 ## U-Boot AHCI timeout (SPI fix — flashed and verified)
 
@@ -212,8 +215,8 @@ tar).
 
 | Check | Method | Result |
 |---|---|---|
-| Reboot loop (3×) | repeated reboots | ☐ (one reboot after fresh install verified) |
-| Power-cut during normal op | cut power, confirm boot | ☐ |
+| Reboot loop (3×) | repeated reboots | Partial — repeated power-cycles boot unattended with no console interaction; a counted 3× run not recorded |
+| Power-cut during normal op | cut power, confirm boot | ☐ (power-cycle after a clean `poweroff` is verified) |
 | Recovery drill | restore stock system from independent backup | ☐ |
 
 ## Notes / issues
