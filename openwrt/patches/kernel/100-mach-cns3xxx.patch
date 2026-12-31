@@ -2348,7 +2348,7 @@ new file mode 100644
 index 000000000..e92fbd679
 --- /dev/null
 +++ b/arch/arm/mach-cns3xxx/pcie.c
-@@ -0,0 +1,331 @@
+@@ -0,0 +1,340 @@
 +// SPDX-License-Identifier: GPL-2.0-only
 +/*
 + * PCI-E support for CNS3xxx
@@ -2658,6 +2658,15 @@ index 000000000..e92fbd679
 +		cns3xxx_pwr_clk_en(0x1 << PM_CLK_GATE_REG_OFFSET_PCIE(i));
 +		cns3xxx_pwr_soft_rst(0x1 << PM_SOFT_RST_REG_OFFST_PCIE(i));
 +		cns3xxx_pcie_check_link(&cns3xxx_pcie[i]);
++		/*
++		 * No link: the port is unused (this board has no PCIe
++		 * devices). Touching the RC config space of an unlinked
++		 * port hangs the bus, so skip hw_init()/pci_common_init().
++		 */
++		if (!cns3xxx_pcie[i].linked) {
++			pr_info("PCIe: port %d not linked; skipping init\n", i);
++			continue;
++		}
 +#ifdef CONFIG_DEBUG_CNS3XXX
 +		pr_info("PCIe: port %d hw_init\n", i);
 +#endif
