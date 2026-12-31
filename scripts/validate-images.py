@@ -2,7 +2,9 @@
 """Validate prepared images offline; this does not prove on-device boot."""
 
 import hashlib
+import os
 import pathlib
+import pwd
 import struct
 import subprocess
 import sys
@@ -20,9 +22,40 @@ def config(path):
                 if line.startswith("CONFIG_") and "=" in line)
 
 
+def resolve_build(root):
+    """Locate the OpenWrt build tree on the container or the host.
+
+    The repo's build/openwrt symlink is written for one environment (e.g.
+    <PRIVATE_LOCAL_PATH> inside the container), so it may dangle where the script
+    is invoked (e.g. on the host with the tree at ~/Development/hermes/...).
+    """
+    candidates = [root / "build/openwrt"]
+    override = os.environ.get("SEAGATE_BUILD_DIR")
+    if override:
+        candidates.append(pathlib.Path(override))
+    candidates.append(pathlib.Path.home() / "Development/hermes/seagate-build/openwrt")
+    sudo_user = os.environ.get("SUDO_USER")
+    if sudo_user:
+        try:
+            candidates.append(pathlib.Path(pwd.getpwnam(sudo_user).pw_dir) /
+                              "Development/hermes/seagate-build/openwrt")
+        except KeyError:
+            pass
+    candidates.append(pathlib.Path("<PRIVATE_LOCAL_PATH>"))
+    for candidate in candidates:
+        try:
+            if ((candidate / ".config").is_file() and
+                    (candidate / "staging_dir/host/bin/unsquashfs4").exists()):
+                return candidate
+        except OSError:
+            pass
+    raise ValueError("OpenWrt build tree not found; looked for a configured "
+                     "tree in: " + ", ".join(str(c) for c in candidates))
+
+
 def main():
     root = pathlib.Path(__file__).resolve().parent.parent
-    build = root / "build/openwrt"
+    build = resolve_build(root)
     output = root / "out"
     target_config = config(build / ".config")
     require(target_config.get("CONFIG_CPU_TYPE") == '"mpcore"',
