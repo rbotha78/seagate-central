@@ -83,7 +83,10 @@ fi
 
 # --- Mount the user-data partition at /srv/data --------------------------
 # Persist the filesystem UUID: device-mapper numbers can change on reboot.
-if ! uci -q batch <<EOF
+# Keep an existing /srv/data entry as-is (e.g. restored config after a
+# reinstall); a fresh install gets the stock volume.
+if [ "$(uci -q get fstab.user_data.target)" != "/srv/data" ]; then
+    if ! uci -q batch <<EOF
 set fstab.user_data=mount
 set fstab.user_data.target='/srv/data'
 set fstab.user_data.uuid='$DATA_UUID'
@@ -91,9 +94,10 @@ set fstab.user_data.fstype='$DATA_FSTYPE'
 set fstab.user_data.enabled='1'
 set fstab.user_data.options='rw,noatime'
 EOF
-then
-    report_error "could not configure the stock data volume in fstab"
-    exit 1
+    then
+        report_error "could not configure the stock data volume in fstab"
+        exit 1
+    fi
 fi
 if uci -q get fstab.user_data.device >/dev/null 2>&1; then
     if ! uci -q delete fstab.user_data.device; then
@@ -144,7 +148,9 @@ if [ -z "$EXPECTED_SOURCE" ] || [ "$MOUNTED_SOURCE" != "$EXPECTED_SOURCE" ]; the
 fi
 
 # --- SMB share on the data partition (samba4) ----------------------------
-if ! uci -q batch <<EOF
+# Leave an existing share section alone (restored config after a reinstall).
+if ! uci -q get samba4.data >/dev/null 2>&1; then
+    if ! uci -q batch <<EOF
 set samba4.data=sambashare
 set samba4.data.name='Data'
 set samba4.data.path='/srv/data'
@@ -154,26 +160,32 @@ set samba4.data.browseable='yes'
 set samba4.data.create_mask='0664'
 set samba4.data.dir_mask='0775'
 EOF
-then
-    report_error "could not configure the Samba data share"
-    exit 1
-fi
-if ! uci -q commit samba4; then
-    report_error "could not commit the Samba data share configuration"
-    exit 1
+    then
+        report_error "could not configure the Samba data share"
+        exit 1
+    fi
+    if ! uci -q commit samba4; then
+        report_error "could not commit the Samba data share configuration"
+        exit 1
+    fi
 fi
 
 # --- Friendly hostname for mDNS/Bonjour ----------------------------------
 # avahi publishes the system hostname; config_generate (preinit) has already
-# created the system section.
-if ! uci -q set system.@system[-1].hostname='seagate-central'; then
-    report_error "could not set the system hostname"
-    exit 1
-fi
-if ! uci -q commit system; then
-    report_error "could not commit the system hostname"
-    exit 1
-fi
+# created the system section.  Keep a hostname the user changed (restored
+# config); only replace the config_generate default.
+case "$(uci -q get system.@system[-1].hostname)" in
+    ""|OpenWrt)
+        if ! uci -q set system.@system[-1].hostname='seagate-central'; then
+            report_error "could not set the system hostname"
+            exit 1
+        fi
+        if ! uci -q commit system; then
+            report_error "could not commit the system hostname"
+            exit 1
+        fi
+        ;;
+esac
 
 # --- USB backup: rsync /srv/data -> attached USB disk on insert ----------
 mkdir -p /etc/hotplug.d/block

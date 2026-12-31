@@ -10,7 +10,9 @@ the `generic` target plus a community-style CNS3XXX board port.
 - **SMB/CIFS** file sharing (`samba4-server`)
 - **SSH** access (`dropbear`)
 - **LuCI** web UI (with `luci-ssl`)
-- **Avahi/Bonjour** discovery (`avahi-daemon`, `avahi-autoipd`, `avahi-utils`)
+- **Avahi/Bonjour discovery** (`avahi-daemon`, `avahi-autoipd`, `avahi-utils`;
+  publishes its hostname and an `_smb._tcp` service so the NAS shows up in
+  client network browsers)
 - **rsync** USB backup (`rsync`, `block-mount`, USB/storage kmods)
 - Drive monitoring (`smartmontools`, `hdparm`, `usbutils`)
 - Filesystem support: ext4, vfat, ntfs3, exfat
@@ -161,8 +163,18 @@ stock preparation report, uses a private workspace under the invoking user's
 home, preserves the GPT/data volume and untouched
 partitions, and replaces only the boot filesystem's `uImage` and partition 3.
 It expands and checks a private rootfs copy, adds a test SSH public key, and
-randomizes the root password; use SSH-key access and run `passwd` after the
-first login before using LuCI. Original build artifacts are not modified.
+sets a random root password on a fresh spare; use SSH-key access and run
+`passwd` after the first login before using LuCI. On a reinstall it captures
+the existing installation's configuration into an OpenWrt sysupgrade-style
+backup (`sysupgrade.tgz`: `/etc/config`, `/etc/dropbear`, `/etc/shadow` and
+the rest of the keep list) out of partition 3 and places it in the new rootfs;
+the preinit hook `80_mount_root` restores it on first boot, so all LuCI
+settings (hostname, network, firewall, samba, …) and the SSH host keys / root
+password survive a reinstall. The board uci-defaults scripts are idempotent,
+so they do not overwrite restored values. SSH host keys and the root password
+hash are additionally injected directly (fallback for a fresh spare, which
+gets dropbear-generated host keys plus the random password). Original build
+artifacts are not modified.
 Without `--write USB_ID`, it prepares/checks copies without disk writes.
 With explicit authorization, it verifies both complete partition readbacks
 and post-lock cleanup. This is still a hardware experiment, not proof of boot.

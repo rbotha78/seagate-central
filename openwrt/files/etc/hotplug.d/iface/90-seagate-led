@@ -1,0 +1,18 @@
+#!/bin/sh
+# Status LED behaviour matching the stock firmware: the cns3xxx LED driver
+# (/proc/cns3xxx/leds) starts blinking green (state 4) at boot; when the LAN
+# interface comes up with an address the LED goes solid green (state 1), and
+# it returns to blinking when the interface goes down.
+#
+# States: 0 off, 1 solid green, 2 solid yellow, 3 solid amber,
+# 4 blink green, 5 blink yellow, 6 blink amber, 7 alternating, 8-11 slow.
+
+[ -e /proc/cns3xxx/leds ] || exit 0
+[ "$INTERFACE" = "lan" ] || exit 0
+
+case "$ACTION" in
+    ifup)   echo 1 > /proc/cns3xxx/leds ;;
+    ifdown) echo 4 > /proc/cns3xxx/leds ;;
+esac
+
+exit 0

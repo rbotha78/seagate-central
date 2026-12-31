@@ -7,11 +7,14 @@ import json
 import os
 import pathlib
 import pwd
+import re
 import secrets
 import shutil
 import struct
 import subprocess
 import sys
+import tarfile
+import tempfile
 
 
 sys.dont_write_bytecode = True
@@ -23,6 +26,73 @@ def helpers(filename):
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
+
+
+def read_device_file(device, partition, path):
+    """Read a file from the existing ext4 root partition (read-only), or None."""
+    real = device.resolve()
+    node = real.parent / (real.name + str(partition))
+    if not node.exists():
+        return None
+    result = subprocess.run(["debugfs", "-R", "cat " + path, str(node)],
+                            capture_output=True)
+    if result.returncode != 0 or not result.stdout:
+        return None
+    return result.stdout
+
+
+def password_hash_field(value):
+    """True for a crypt(3)-style hash ($id$salt$hash...), not empty/locked."""
+    fields = value.split("$")
+    return (len(fields) >= 4 and fields[1].isalnum() and len(value) >= 13 and
+            not any(ord(c) < 0x20 or c == ":" for c in value))
+
+
+# Files OpenWrt's sysupgrade keeps (base-files-essential + keep.d fragments);
+# missing entries in the old rootfs are skipped.
+KEEP_PATHS = (
+    "etc/config", "etc/dropbear", "etc/shadow", "etc/passwd", "etc/group",
+    "etc/hosts", "etc/inittab", "etc/profile", "etc/shells", "etc/shinit",
+    "etc/sysctl.conf", "etc/rc.local", "etc/crontabs", "etc/nftables.d",
+    "etc/dnsmasq.d", "etc/samba", "etc/uhttpd.crt", "etc/uhttpd.key",
+    "etc/luci-uploads", "etc/udhcpc.user.d", "etc/odhcp6c.user.d",
+    "etc/xattr.conf", "etc/ppp/ip-up", "etc/ppp/ip-down",
+    "etc/ppp/ipv6-up", "etc/ppp/ipv6-down",
+)
+
+
+def build_config_backup(device, workspace):
+    """Tar the config keep-list out of the existing rootfs (sysupgrade -b).
+
+    The result is written into the new rootfs image as /sysupgrade.tgz; the
+    preinit hook 80_mount_root extracts it right after mounting root, so all
+    LuCI configuration (network, system, firewall, samba, dropbear, ...)
+    survives a reinstall.  Returns the tar path, or None for a spare without
+    an OpenWrt rootfs.
+    """
+    real = device.resolve()
+    node = real.parent / (real.name + "3")
+    if not node.exists():
+        return None
+    workspace.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=workspace) as tmp:
+        dest = pathlib.Path(tmp) / "extract"
+        dest.mkdir()
+        result = subprocess.run(["debugfs", "-R", "rdump /etc " + str(dest), str(node)],
+                                capture_output=True)
+        etc = next((candidate for candidate in (dest / "etc", dest)
+                    if (candidate / "config").is_dir() or (candidate / "shadow").exists()), None)
+        if result.returncode != 0 or etc is None:
+            return None
+        output = workspace / "sysupgrade.tgz"
+        with tarfile.open(output, "w:gz") as archive:
+            for path in KEEP_PATHS:
+                source = etc / path[len("etc/"):]
+                if source.exists() or source.is_symlink():
+                    archive.add(source, arcname=path, recursive=True)
+        if output.stat().st_size == 0:
+            return None
+        return output
 
 
 def main():
@@ -87,6 +157,42 @@ def main():
     parts = {part["number"]: part for part in stock_report["partitions"]}
     if set(parts) != set(range(1, 9)):
         raise ValueError("Spare must have the prepared eight-partition layout")
+    # Preserve account state across reinstalls: SSH host keys and the root
+    # password hash are read from the existing root filesystem (partition 3)
+    # before anything is written, so clients do not see a new host key and
+    # `passwd` does not have to be re-run on every flash.  A fresh spare has
+    # neither, and falls back to dropbear key generation + a random password.
+    preserved_keys = {}
+    for key_name in ("dropbear_ed25519_host_key", "dropbear_rsa_host_key",
+                     "dropbear_ecdsa_host_key"):
+        blob = read_device_file(args.device, 3, "/etc/dropbear/" + key_name)
+        if blob and len(blob) > 16 and b"PRIVATE KEY" in blob:
+            preserved_keys[key_name] = blob
+    preserved_hash = None
+    old_shadow = read_device_file(args.device, 3, "/etc/shadow")
+    if old_shadow:
+        for line in old_shadow.decode("utf-8", "replace").splitlines():
+            fields = line.split(":")
+            if len(fields) >= 2 and fields[0] == "root" and password_hash_field(fields[1]):
+                preserved_hash = fields[1]
+                break
+    preserved_hostname = None
+    old_system = read_device_file(args.device, 3, "/etc/config/system")
+    if old_system:
+        for match in re.finditer(r"^\s*option\s+hostname\s+['\"]?([A-Za-z0-9-]{1,63})['\"]?\s*$",
+                                 old_system.decode("utf-8", "replace"), re.M):
+            preserved_hostname = match.group(1)
+    print("Reinstall on existing OpenWrt root: {} SSH host key(s){}{}".format(
+        len(preserved_keys),
+        ", root password hash" if preserved_hash else "",
+        ", hostname " + preserved_hostname if preserved_hostname else ""),
+        flush=True)
+    config_backup = build_config_backup(args.device, workspace)
+    if config_backup:
+        print("Config backup for first-boot restore: {} ({} bytes)".format(
+            config_backup.name, config_backup.stat().st_size), flush=True)
+    else:
+        print("Config backup for first-boot restore: none (fresh spare)", flush=True)
     stock.run(["ssh-keygen", "-lf", str(args.ssh_public_key)], capture_output=True, text=True)
     stock.run([sys.executable, str(root / "scripts/validate-images.py")])
     kernel = root / "out/seagate-central-kernel.uImage"
@@ -98,7 +204,12 @@ def main():
     root_image = workspace / "root-test.ext4.img"
     report = {"result": "preflight", "device": str(args.device), "bytes": args.expected_bytes,
               "source_root_sha256": original_hash, "kernel_sha256": kernel_hash,
-              "ssh_public_key": str(args.ssh_public_key), "checks": []}
+              "ssh_public_key": str(args.ssh_public_key),
+              "preserved_ssh_host_keys": sorted(preserved_keys),
+              "preserved_root_password": bool(preserved_hash),
+              "preserved_hostname": preserved_hostname,
+              "config_backup_bytes": config_backup.stat().st_size if config_backup else 0,
+              "checks": []}
     try:
         boot_size = (parts[1]["end"] - parts[1]["start"] + 1) * 512
         with args.device.open("rb") as disk, boot_image.open("wb") as output:
@@ -136,14 +247,29 @@ def main():
         stock.run(["e2fsck", "-fn", str(root_image)], capture_output=True, text=True)
         virtual.debugfs(root_image, 'write "{}" /etc/dropbear/authorized_keys'.format(args.ssh_public_key))
         virtual.debugfs(root_image, "set_inode_field /etc/dropbear/authorized_keys mode 0100600")
+        for key_name, blob in preserved_keys.items():
+            key_path = workspace / ("." + key_name + ".tmp")
+            descriptor = os.open(key_path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW, 0o600)
+            with os.fdopen(descriptor, "wb") as stream:
+                stream.write(blob)
+            try:
+                virtual.debugfs(root_image, 'write "{}" /etc/dropbear/{}'.format(key_path, key_name))
+                virtual.debugfs(root_image, "set_inode_field /etc/dropbear/{} mode 0100600".format(key_name))
+            finally:
+                key_path.unlink()
         shadow = stock.run(["debugfs", "-R", "cat /etc/shadow", str(root_image)],
                            capture_output=True, text=True).stdout.splitlines()
         accounts = [line.split(":") for line in shadow]
         roots = [account for account in accounts if account[0] == "root"]
-        password_hash = stock.run(["openssl", "passwd", "-6", "-stdin"],
-                                  input=secrets.token_urlsafe(48) + "\n",
-                                  capture_output=True, text=True).stdout.strip()
-        if len(roots) != 1 or len(roots[0]) != 9 or not password_hash.startswith("$6$"):
+        if preserved_hash:
+            password_hash = preserved_hash
+        else:
+            password_hash = stock.run(["openssl", "passwd", "-6", "-stdin"],
+                                      input=secrets.token_urlsafe(48) + "\n",
+                                      capture_output=True, text=True).stdout.strip()
+            if not password_hash.startswith("$6$"):
+                raise ValueError("Could not protect the test root password")
+        if len(roots) != 1 or len(roots[0]) != 9 or not password_hash_field(password_hash):
             raise ValueError("Could not protect the test root password")
         roots[0][1] = password_hash
         shadow_path = workspace / "shadow"
@@ -153,8 +279,17 @@ def main():
         virtual.debugfs(root_image, "rm /etc/shadow")
         virtual.debugfs(root_image, 'write "{}" /etc/shadow'.format(shadow_path))
         virtual.debugfs(root_image, "set_inode_field /etc/shadow mode 0100600")
+        if config_backup:
+            listing = subprocess.run(["debugfs", "-R", "ls /", str(root_image)],
+                                     capture_output=True, text=True).stdout
+            if "sysupgrade.tgz" in listing:
+                virtual.debugfs(root_image, "rm /sysupgrade.tgz")
+            virtual.debugfs(root_image, 'write "{}" /sysupgrade.tgz'.format(config_backup))
+            virtual.debugfs(root_image, "set_inode_field /sysupgrade.tgz mode 0100600")
         stock.run(["e2fsck", "-fn", str(root_image)], capture_output=True, text=True)
-        print("Boot/root test images prepared; SSH key access configured.", flush=True)
+        print("Boot/root test images prepared; SSH key access configured{}.".format(
+            ", config restore armed (/sysupgrade.tgz)" if config_backup else ""),
+            flush=True)
         if not args.write:
             (workspace / "preflight.json").write_text(json.dumps(report, indent=2) + "\n")
             print("No disk writes performed.")

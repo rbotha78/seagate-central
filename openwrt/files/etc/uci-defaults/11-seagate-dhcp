@@ -1,4 +1,11 @@
 #!/bin/sh
+# Disable DHCP/DNS serving on the NAS interfaces (it is a NAS, not a router).
+# Idempotent: skip when the settings are already present (e.g. restored
+# configuration after a reinstall).
+
+if [ "$(uci -q get dhcp.lan.ignore)" = "1" ]; then
+    exit 0
+fi
 
 uci batch <<'EOF' || exit 1
 set dhcp.@dnsmasq[0].port='0'
