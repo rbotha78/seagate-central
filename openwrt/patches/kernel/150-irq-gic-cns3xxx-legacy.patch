@@ -8,7 +8,7 @@
  #include <linux/interrupt.h>
  #include <linux/percpu.h>
  #include <linux/seq_file.h>
-@@ -1284,6 +1285,48 @@ static int __init gicv2_force_probe_cfg(char *buf)
+@@ -1284,6 +1285,49 @@ static int __init gicv2_force_probe_cfg(char *buf)
  }
  early_param("irqchip.gicv2_force_probe", gicv2_force_probe_cfg);
  
@@ -39,17 +39,18 @@
 +
 +	/*
 +	 * The board's platform devices use the vendor IRQ numbers, which are
-+	 * the GIC interrupt IDs (identity mapping). Allocate the descriptors
-+	 * and map hwirq N to virq N so those legacy numbers keep working.
++	 * the GIC interrupt IDs (identity mapping). The SGIs (hwirq 0-7) are
++	 * already taken by gic_smp_init() at virq 16..23, so map the SPIs:
++	 * allocate descriptors for hwirq 32.. and associate virq N to hwirq N.
 +	 */
 +	if (gic->domain) {
-+		int nr = gic->gic_irqs - 16;
-+		int ret = irq_alloc_descs(16, 16, nr, -1);
++		int nr = gic->gic_irqs - 32;
++		int ret = irq_alloc_descs(32, 32, nr, -1);
 +
 +		if (ret < 0) {
 +			pr_err("gic: cannot allocate legacy IRQ descriptors (%d)\n", ret);
 +		} else {
-+			irq_domain_associate_many(gic->domain, 16, 16, nr);
++			irq_domain_associate_many(gic->domain, 32, 32, nr);
 +		}
 +	}
 +}

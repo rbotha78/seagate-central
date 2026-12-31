@@ -2348,7 +2348,7 @@ new file mode 100644
 index 000000000..e92fbd679
 --- /dev/null
 +++ b/arch/arm/mach-cns3xxx/pcie.c
-@@ -0,0 +1,290 @@
+@@ -0,0 +1,331 @@
 +// SPDX-License-Identifier: GPL-2.0-only
 +/*
 + * PCI-E support for CNS3xxx
@@ -2407,6 +2407,18 @@ index 000000000..e92fbd679
 +	int slot = PCI_SLOT(devfn);
 +	void __iomem *base;
 +
++#ifdef CONFIG_DEBUG_CNS3XXX
++	{
++		static int dbg_map;
++
++		if (dbg_map < 12) {
++			dbg_map++;
++			pr_info("PCIe map_bus: bus=%d devfn=%02x where=%03x linked=%d\n",
++				busno, devfn, where, cnspci->linked);
++		}
++	}
++#endif
++
 +	/* If there is no link, just show the CNS PCI bridge. */
 +	if (!cnspci->linked && busno > 0)
 +		return NULL;
@@ -2461,6 +2473,9 @@ index 000000000..e92fbd679
 +	struct resource *res_io = &cnspci->res_io;
 +	struct resource *res_mem = &cnspci->res_mem;
 +
++#ifdef CONFIG_DEBUG_CNS3XXX
++	pr_info("PCIe setup: nr=%d io=%pR mem=%pR\n", nr, res_io, res_mem);
++#endif
 +	BUG_ON(request_resource(&iomem_resource, res_io) ||
 +	       request_resource(&iomem_resource, res_mem));
 +
@@ -2605,6 +2620,17 @@ index 000000000..e92fbd679
 +static int cns3xxx_pcie_abort_handler(unsigned long addr, unsigned int fsr,
 +				      struct pt_regs *regs)
 +{
++#ifdef CONFIG_DEBUG_CNS3XXX
++	{
++		static int dbg_abort;
++
++		if (dbg_abort < 8) {
++			dbg_abort++;
++			pr_info("PCIe abort: addr=%08lx fsr=%08x pc=%08lx\n",
++				addr, fsr, regs->ARM_pc);
++		}
++	}
++#endif
 +	if (fsr & (1 << 10))
 +		regs->ARM_pc += 4;
 +	return 0;
@@ -2632,12 +2658,27 @@ index 000000000..e92fbd679
 +		cns3xxx_pwr_clk_en(0x1 << PM_CLK_GATE_REG_OFFSET_PCIE(i));
 +		cns3xxx_pwr_soft_rst(0x1 << PM_SOFT_RST_REG_OFFST_PCIE(i));
 +		cns3xxx_pcie_check_link(&cns3xxx_pcie[i]);
++#ifdef CONFIG_DEBUG_CNS3XXX
++		pr_info("PCIe: port %d hw_init\n", i);
++#endif
 +		cns3xxx_pcie_hw_init(&cns3xxx_pcie[i]);
 +		private_data = &cns3xxx_pcie[i];
++#ifdef CONFIG_DEBUG_CNS3XXX
++		pr_info("PCIe: port %d pci_common_init\n", i);
++#endif
 +		pci_common_init(&hw_pci);
++#ifdef CONFIG_DEBUG_CNS3XXX
++		pr_info("PCIe: port %d pci_common_init done\n", i);
++#endif
 +	}
 +
++#ifdef CONFIG_DEBUG_CNS3XXX
++	pr_info("PCIe: assign_unassigned_resources\n");
++#endif
 +	pci_assign_unassigned_resources();
++#ifdef CONFIG_DEBUG_CNS3XXX
++	pr_info("PCIe: init_late done\n");
++#endif
 +}
 diff --git a/arch/arm/mach-cns3xxx/platsmp.c b/arch/arm/mach-cns3xxx/platsmp.c
 new file mode 100644
