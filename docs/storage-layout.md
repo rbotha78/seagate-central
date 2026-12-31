@@ -193,3 +193,30 @@ No recovery method has been verified. Switching kernel slots alone cannot
 restore the overwritten shared root. If SSH access is lost, recovery may
 require removing the drive and using a powered USB-to-SATA adapter and a
 verified independent backup.
+
+## Spare disk as the primary disk (2026-12-31)
+
+The spare Samsung HM500JI (500 GB, 976,773,168 sectors) is now the primary
+disk. Its GPT believed the disk ended at LBA 976,773,119 (backup header
+there, LastUsable 976,773,086), stranding 48 sectors at the real end (last
+LBA 976,773,167) — hence the kernel warnings "GPT:Alternate GPT header not at
+the end of the disk" and the PV warning (PV metadata already claimed
+966,203,407 sectors vs partition 966,203,359).  Fixed in place over SSH
+(raw sector writes; GPT areas backed up to `/srv/data/.openwrt-gpt-backup/`
+and host `<PRIVATE_BACKUP_PATH>`):
+
+- partition 8 (`Data`) end grown to LBA 976,773,134 (= last LBA − 33) →
+  966,203,407 sectors;
+- primary GPT: AlternateLBA = 976,773,167, LastUsable = 976,773,134,
+  entries CRC updated; backup entries at 976,773,135, backup header at
+  976,773,167; protective MBR entry size 976,773,167;
+- reboot (no GPT warnings; sda8 = 966,203,407 sectors); `pvresize /dev/sda8`;
+  `lvm lvextend -l +100%FREE /dev/vg1/lv1` (8.00 GiB → 460.72 GiB);
+  `resize2fs /dev/vg1/lv1` online → 453.4 GiB ext4 (120,774,656 blocks).
+
+`e2fsprogs` tools (resize2fs, e2fsck, tune2fs, dumpe2fs, debugfs, mke2fs…)
+were built for arm_mpcore and installed into `/usr/sbin` + `/usr/lib` on the
+disk (also added to `openwrt/config/packages.txt` for future images).
+Partitions 1–7 are unchanged (Kernel_1 in sda1, OpenWrt root in sda3;
+sda4/5/6/7 still hold the stock slot/Config/Swap/Update data, unused by
+OpenWrt).

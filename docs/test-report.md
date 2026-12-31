@@ -150,13 +150,15 @@ set:
 | SMB (`samba4`) | `<PRIVATE_NETWORK_SHARE>` guest share over `/srv/data`. Note: `smb.conf` `interfaces=<ip>` is generated at start — after an IP change run `/etc/init.d/samba4 restart` |
 | Production cleanup build | no `CONFIG_DEBUG_CNS3XXX` markers/prints; fresh install boots clean (dmesg has no debug lines); DHCP stock lease with no manual uci |
 
-Known cosmetic issues: GPT "Alternate header not at end of disk" warning (the
-prepared spare's 8 GiB partition shrinks the usable range — harmless);
-`jitterentropy_rng` init fails (no compliant host timer; module unused);
-`poweroff` writes the SoC hibernate state and does not cut board power, so
-the switch still has to be turned off after the console goes quiet. The
-earlier post-shutdown RCU warning (irq_work to the stopped CPU) is fixed by
-the WFI park in `cns3xxx_power_off` (`local_irq_disable(); for(;;) wfi();`):
+Known cosmetic issues: the GPT "Alternate header not at end of disk" warning
+and the LVM PV-size warning were resolved on 2026-12-31 (the adapted spare
+GPT placed the backup header 48 sectors short of the disk end; fixed in
+place — see `docs/storage-layout.md`); `jitterentropy_rng` init fails (no
+compliant host timer; module unused); `poweroff` writes the SoC hibernate
+state and does not cut board power, so the switch still has to be turned off
+after the console goes quiet. The earlier post-shutdown RCU warning
+(irq_work to the stopped CPU) is fixed by the WFI park in
+`cns3xxx_power_off` (`local_irq_disable(); for(;;) wfi();`):
 with that build installed, `poweroff` is silent after `powering system
 down...`, and power-cycling boots OpenWrt again with no manual intervention
 (verified 2026-12-31).

@@ -33,3 +33,9 @@ hdparm
 usb-modeswitch
 wireless-tools
 curl
+
+# --- Filesystem tools (online resize, fsck, tune) ---
+e2fsprogs
+resize2fs
+tune2fs
+dumpe2fs
