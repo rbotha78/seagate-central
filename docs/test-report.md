@@ -130,10 +130,12 @@ SSH.
 ## Physical bring-up (spare disk, 2026-12-30/31)
 
 Test unit: spare Samsung HM500JI in the internal SATA bay, original disk
-removed; stock SPI U-Boot unchanged. Boot path at the `Whitney #` prompt:
-volatile RAM patch `nm 0x2221c` = `4b1ca0e3` (advances the AHCI wait, see
-below), then `scsi init` → `ext2load scsi 0:1 0x4000000 uImage` → `bootm`.
-Bring-up fixes that are now part of the kernel patch set:
+removed. Bring-up initially needed the volatile RAM patch `nm 0x2221c` =
+`4b1ca0e3` at the `Whitney #` prompt (advances the U-Boot AHCI wait, see
+below); since the patched SPI U-Boot was flashed the stock `bootcmd`
+(`scsi init` → `ext2load scsi 0:1 0x4000000 uImage` → `bootm`) autoboots with
+no console interaction. Bring-up fixes that are now part of the kernel patch
+set:
 
 | Subsystem | Result |
 |---|---|
@@ -156,18 +158,27 @@ hibernate write only) and ~30 s later RCU warns while trying to queue work on
 the stopped CPU — data is already synced by then, so switching off is safe;
 a WFI park in `cns3xxx_power_off` addresses the warning.
 
-## U-Boot AHCI timeout (SPI fix, prepared — not flashed)
+## U-Boot AHCI timeout (SPI fix — flashed and verified)
 
 `scripts/patch-uboot-ahci-timeout.py` turns the captured stock SPI-UBoot
 image (`spi/mtd0.bin`, sha256 `37fa0b75…`) into a fixed image by changing the
 AHCI command-wait constant at 0x2221c from `mov r1, #300` (300 ms) to
 `mov r1, #0x4b00` (19200 ms) — the same change as the volatile RAM patch
 `nm 0x2221c = 4b1ca0e3` that made `scsi init` succeed. Exactly one byte
-differs (0x2221d: 0x1f → 0x1c); output sha256
-`a76ebf07…` (192 KiB). If flashed to `SPI-UBoot` (mtd0), the stock `bootcmd`
-(`scsi init;ext2load scsi 0:1 0x4000000 uImage;bootm`) should autoboot with
-no console interaction and no RAM patch. Flashing SPI is **not yet done**:
-separate authorization, and failure would need an SPI programmer to recover.
+differs (0x2221d: 0x1f → 0x1c); output sha256 `a76ebf07…` (192 KiB).
+
+Flashed by the user on 2026-12-31 with the separate SPI authorization, from
+Linux (`mtd -f write /tmp/uboot-ahci-timeout-19200ms.bin SPI-UBoot`; on-device
+backup `/tmp/mtd0-before.bin` verified as `37fa0b75…` first, readback
+`a76ebf07…` after). After a cold reboot the stock `bootcmd`
+(`scsi init;ext2load scsi 0:1 0x4000000 uImage;bootm`) autobooted OpenWrt with
+**no RAM patch and no console interaction**: box up at <PRIVATE_LAN_IP>, dmesg
+clean; SPI readback still `a76ebf07…`. The `Whitney` prompt + `nm 0x2221c`
+workflow is no longer needed.
+
+Note: SPI write risk was accepted for this step; a corrupted write would need
+an SPI programmer (the stock image is preserved in the recovery-metadata
+tar).
 
 ## Install
 

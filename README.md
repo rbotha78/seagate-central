@@ -177,6 +177,12 @@ have not been verified. A kernel-slot switch alone cannot restore an
 overwritten root filesystem. The captured boot command loads a `uImage` file
 from partition 1, rather than a raw kernel image.
 
+On the spare test unit the boot chain is verified: the stock SPI U-Boot was
+flashed with a patched image whose AHCI command wait is long enough for the
+spare drive (`scripts/patch-uboot-ahci-timeout.py`), so the stock `bootcmd`
+(`scsi init;ext2load scsi 0:1 0x4000000 uImage;bootm`) autoboots OpenWrt with
+no console interaction and no volatile RAM patch.
+
 An eventual SSH installer needs a verified boot procedure and an independent,
 restorable backup. If the NAS does not boot, recovery may require removing its
 drive and connecting it to a computer with a powered USB-to-SATA adapter.
