@@ -48,10 +48,12 @@ return view.extend({
 	render: function(state) {
 		var self = this;
 
-		var svg = E('svg', {
-			'id': 'smart-graph',
-			'style': 'display:block;width:100%;height:300px;border:1px solid #000;background:#fff'
-		});
+		// The root must be in the SVG namespace: LuCI's E('svg') would
+		// create an HTMLUnknownElement via document.createElement(), whose
+		// SVG child elements never render.
+		var svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+		svg.setAttribute('id', 'smart-graph');
+		svg.setAttribute('style', 'display:block;width:100%;height:300px;border:1px solid #000;background:#fff');
 
 		var legend = E('table', { 'class': 'table', 'style': 'width:100%' }, [
 			E('tr', { 'class': 'tr' }, [
@@ -76,6 +78,12 @@ return view.extend({
 		]);
 
 		this.update(svg, legend, state);
+
+		// The first draw happens while the node is still detached
+		// (clientWidth 0); redraw once attached so the viewBox matches
+		// the real width.
+		if (typeof requestAnimationFrame === 'function')
+			requestAnimationFrame(function() { self.update(svg, legend, state); });
 
 		poll.add(function() {
 			return self.load().then(function(next) {

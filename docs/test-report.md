@@ -618,3 +618,33 @@ so disk temperature is the only thermal signal available.
   squashfs-sysupgrade `b555ee122ce98903ebfd6cbcf0233161b87b668ce498ee94cdd21f71c8fbf574`.
   `validate-images.py` passed, including the new byte-for-byte checks for the
   sampler, init script, menu/ACL JSON and both LuCI JS files.
+- **First flash and blank-graph fix (2027-01-01 16:52 UTC):** the flashed
+  image showed the overview **Disk (SMART)** panel correctly (PASSED,
+  31 °C, 3 h, 0/0/0, CRC 4) and the realtime graph tab with a populated
+  legend (Current 31 °C, Min 30, Max 31, Avg 30.9, Health PASSED, Samples 9,
+  Window 3 min) — but the graph area was blank white. Cause: the view created
+  its root with LuCI's `E('svg', …)`, which is `document.createElement('svg')`,
+  an HTMLUnknownElement in the XHTML namespace; SVG children appended to it
+  never render. Fixed in `smart.js`: the root is created with
+  `document.createElementNS('http://www.w3.org/2000/svg', 'svg')`, and a
+  `requestAnimationFrame` redraw runs after the view is attached so the first
+  viewBox uses the real `clientWidth` instead of the 600 px detached fallback.
+  The fixed file was copied to the running box and is served (md5
+  `b930347a13749210737cb3e00e7baa08`); visual confirmation in the browser
+  after a hard refresh is pending.
+- **Regression test:** `scripts/test-luci-views.js` (node, no dependencies)
+  runs the real `smart.js` against a small DOM stub and asserts: the svg root
+  is in the SVG namespace, grid lines + a polyline with one point per sample
+  are drawn, the °C label and legend values are set, the poll interval is
+  5 s, `update()` redraws with more samples, an empty history shows
+  "No temperature samples yet", and `26_smart.js` renders the overview table.
+  It fails on the old `E('svg')` code (`svg root must be created in the SVG
+  namespace`) and passes on the fix. It is invoked from
+  `scripts/test-firmware-host.py` (`LuCIViewTests`, skipped when `node` is
+  absent) → 13 host tests pass.
+- **Rebuilt image with the graph fix (2027-01-01 17:10 UTC):** ext4 sysupgrade
+  `bcf641da0b2cb98f2cff16d9ffbc18b9e7e6b0451703b71203295a55936f64b3`,
+  kernel `aa8d594e23b8bc91b89f1e1e371d04d0ba79303e0d4697eb4ce0a65d6afccf04`,
+  rootfs-ext4 `4fd1e4330f33f1d761b65ed2233a788ea23a2421256f547e61952c17c7db0368`,
+  rootfs-squashfs `cb5e0cd12462623c00a134174fb6800e3baff9df6aa2acdcedc86eff91224489`.
+  `validate-images.py` passed (new `smart.js` embedded in both rootfs images).

@@ -268,5 +268,13 @@ class SmartSamplerTests(unittest.TestCase):
             self.assertEqual([line.split()[1] for line in lines], ["33", "29", "35"])
 
 
+class LuCIViewTests(unittest.TestCase):
+    def test_smart_views_render(self):
+        node = shutil.which("node")
+        if not node:
+            self.skipTest("node not available")
+        subprocess.run([node, str(ROOT / "scripts/test-luci-views.js")], check=True)
+
+
 if __name__ == "__main__":
     unittest.main()
