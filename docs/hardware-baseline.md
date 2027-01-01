@@ -33,7 +33,7 @@ kernel; temporary stock-side tools must be linked for 64 KiB pages.
 | SPI NOR | MXIC **mx25l4005a**, 512 KB (u-boot + dual env + fs) | ✓ dmesg `spi-nor` |
 | Ethernet | CNS3XXX MAC (`eth0`); MAC address stored in SPI flash | ✓ dmesg `MAC addr flash` |
 | Serial console | `ttyS0` @ **38400** baud | ✓ `/proc/cmdline` |
-| USB | USB host (usbcore registered) | ✓ dmesg |
+| USB | EHCI + OHCI host controllers (platform devices); VBUS power switch enable on GPIOA18 (sysfs gpio 18, stock `/etc/init.d/usb_on`) | ✓ `ehci-platform.0` irq 64 @ 0x82000000, `ohci-platform.0` irq 91 @ 0x88000000; with GPIOA18 high a 4 GB USB thumbdrive enumerates (`usb 1-1: new high-speed USB device`, `sdb`/`sdb1` vfat) |
 
 ## Boot chain (stock)
 

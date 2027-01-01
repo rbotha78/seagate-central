@@ -191,14 +191,22 @@ esac
 mkdir -p /etc/hotplug.d/block
 cat > /etc/hotplug.d/block/40-seagate-backup <<'HOTPLUG'
 #!/bin/sh
-# Trigger a backup rsync when a new block device (e.g. a USB disk) is added.
+# Trigger a backup rsync when a new USB block device (e.g. a USB disk) is added.
+# Internal SATA/USB-SATA disks have no usb ancestor in sysfs, so they are skipped.
 [ "$ACTION" = "add" ] || exit 0
-case "$DEVNAME" in
-    sd*|nvme*|mmcblk*)
-        logger -t seagate-backup "block device $DEVNAME added, scheduling backup"
-        /usr/bin/usb-backup.sh &
-        ;;
+[ "$DEVTYPE" = "disk" ] || exit 0
+dev="${DEVNAME##*/}"
+case "$dev" in
+    sd*|nvme*|mmcblk*) ;;
+    *) exit 0 ;;
 esac
+[ -e "/sys/class/block/$dev" ] || exit 0
+case "$(readlink -f "/sys/class/block/$dev" 2>/dev/null)" in
+    */usb*) ;;
+    *) exit 0 ;;
+esac
+logger -t seagate-backup "USB block device $dev added, scheduling backup"
+/usr/bin/usb-backup.sh &
 HOTPLUG
 chmod +x /etc/hotplug.d/block/40-seagate-backup
 
@@ -212,8 +220,13 @@ report_error() {
     echo "usb-backup.sh: ERROR: $*" >&2
 }
 
+mkdir -p /var/lock 2>/dev/null
+if [ -d "$LOCK" ]; then
+    logger -t seagate-backup "backup already running (lock $LOCK); skipping"
+    exit 0
+fi
 if ! mkdir "$LOCK" 2>/dev/null; then
-    report_error "could not acquire backup lock at $LOCK; another backup may be running or the lock path is unavailable"
+    report_error "could not acquire backup lock at $LOCK; lock path is unavailable"
     exit 1
 fi
 trap 'rmdir "$LOCK"' EXIT
@@ -258,6 +271,7 @@ find_backup_destination() {
         if is_usb_block_device "$mounted_device"; then
             if [ -f "$mountpoint/.seagate-backup-target" ]; then
                 DST=$mountpoint
+                DST_FS=$(awk -v mp="$mountpoint" '$2 == mp { print $3; exit }' /proc/mounts)
                 DST_COUNT=$((DST_COUNT+1))
             fi
         fi
@@ -292,7 +306,15 @@ if ! mkdir -p "$DST/backup"; then
     report_error "could not create backup directory on $DST"
     exit 1
 fi
-if rsync -a "$SRC" "$DST/backup/"; then
+# Non-POSIX destination filesystems (vfat/exfat/ntfs) reject chmod/chown, which
+# makes `rsync -a` exit 23. Drop ownership/permission syncing there; keep mtimes.
+case "$DST_FS" in
+    vfat|msdos|exfat|ntfs|ntfs3|fuseblk)
+        RSYNC_OPTS="-rt --omit-dir-times" ;;
+    *)
+        RSYNC_OPTS="-a" ;;
+esac
+if rsync $RSYNC_OPTS "$SRC" "$DST/backup/"; then
     :
 else
     status=$?

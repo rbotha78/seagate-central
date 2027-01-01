@@ -20,6 +20,12 @@ usbutils
 rsync
 block-mount
 lvm2
+# USB 2.0 host controllers on the CNS3420 (eHCI + oHCI platform devices).
+# Without these kmod packages OpenWrt forces the HCD kernel symbols off and
+# the USB port stays dead even though usbcore/usb-storage load.
+kmod-usb-ehci
+kmod-usb2
+kmod-usb-ohci
 kmod-usb-storage
 kmod-usb-storage-uas
 kmod-fs-ext4

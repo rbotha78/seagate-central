@@ -3,11 +3,14 @@
 Offline build/image and on-device verification results. Record actual results,
 not just intentions.
 
-**Status (2026-12-31):** OpenWrt 25.12.6 (Linux 6.12.112) boots to userspace
-from the spare test disk (internal SATA bay, original disk removed), brings up
-Ethernet + DHCP, SSH, LuCI and the SMB share — see "Physical bring-up" below.
-Installation on the original NAS disk is still disabled; SPI flashing is not
-part of the verified procedure.
+**Status (2027-01-01):** OpenWrt 25.12.6 (Linux 6.12.112) runs from the
+Samsung HM500JI spare disk in the internal SATA bay, which is now the unit's
+primary disk; the original 2 TB disk was retired and repurposed as a direct
+attachment on a server. It brings up Ethernet + DHCP, SSH, LuCI, SMB and
+Avahi — see "Physical bring-up" below. SPI U-Boot carries the AHCI timeout
+patch and autoboots with no console interaction. The three counted reboot
+cycles and an abrupt power cut passed (see Resilience), as did the A/B
+sysupgrade cycle and U-Boot failover rollback.
 
 ## Build & image
 
@@ -242,13 +245,13 @@ end-to-end (it refuses anything but a `/dev/disk/by-id/usb-*` link).
 |---|---|---|
 | Independent backup and restoration verified | procedure to be established | ☐ |
 | Bootloader slot mapping verified | captured `bootcmd` loads `uImage` from partition 1; stock GPT preserved | Passed (read-only) |
-| Safe installation procedure verified | `prepare-openwrt-test-disk.py` on the spare only; original-disk installation disabled | Passed for the spare; ☐ for the original disk |
+| Safe installation procedure verified | `prepare-openwrt-test-disk.py` on the spare only; original-disk installation disabled | Passed for the spare; N/A for the original disk (retired 2027-01-01, repurposed as a server direct-attach) |
 
 ## Boot
 
 | Check | Method | Result |
 |---|---|---|
-| NAS boots new firmware | power-on via U-Boot prompt (RAM patch), spare disk | Passed — fresh install + reboot confirmed |
+| NAS boots new firmware | power-on, SPI U-Boot autoboot (AHCI timeout patched), spare disk | Passed — fresh install, 3× counted reboot loop and abrupt power-cut all unattended |
 | Correct kernel (6.12) | `uname -a` | Passed — `6.12.112` SMP armv6l |
 | Full RAM visible | `free` | Passed — 249,484 kB total (~244 MiB of 256 MiB) |
 | Data partition mounted at `/srv/data` | `mount` | Passed — `/dev/dm-0` ext4 |
@@ -261,17 +264,17 @@ end-to-end (it refuses anything but a `/dev/disk/by-id/usb-*` link).
 | SSH (dropbear) reachable | `ssh root@<ip>` with injected key | Passed |
 | LuCI web UI loads | `http://<PRIVATE_LAN_IP>/`, root login | Passed |
 | SMB share visible from client | access to `<PRIVATE_NETWORK_SHARE>` (guest, or user `nas` for Windows 11) | Passed (after samba4 restart once IP settled; share moved to `Public`/`/srv/data/Public` to match stock) |
-| Avahi/Bonjour discovery | mDNS responder + advertised service on the NAS (client browse untested) | Verified on box: `seagate-central.local` → <PRIVATE_LAN_IP> answered on 5353; avahi log: `Loading service file /etc/avahi/services/smb.service`, `Service "Seagate Central (seagate-central)" … successfully established`. LAN-client browse/bonjour listing untested |
-| rsync USB-backup job runs | plug USB, verify backup | ☐ |
+| Avahi/Bonjour discovery | mDNS responder + advertised service on the NAS; client browse | Passed — on box: `seagate-central.local` answered on 5353; avahi log: `Loading service file /etc/avahi/services/smb.service`, `Service "Seagate Central (seagate-central)" … successfully established`; client `avahi-browse` listed the advertised services (user, 2027-01-01) |
+| rsync USB-backup job runs | plug USB with `.seagate-backup-target`, verify backup | Passed 2027-01-01 — USB VBUS is GPIOA18 high (stock `/etc/init.d/usb_on`; `GPIOA18` is the USB port power switch — see new section). After GPIOA18 high, a 3.9 GB FAT32 thumbdrive enumerated on `ehci-platform` (`sd 2:0:0:0: [sdb] 7639040 512-byte logical blocks`, `sdb1 vfat`); with `.seagate-backup-target` on the root, an fstab mount at `/mnt/usbbackup` and a block `add` event, `/etc/hotplug.d/block/40-seagate-backup` logged `USB block device sdb added, scheduling backup` and `/usr/bin/usb-backup.sh` logged `backup to /mnt/usbbackup/backup finished`; rsync exit 0, 492 KiB copied, `Public/fixture.txt` + `mtd0-before.bin` present. Fixed during test: `rsync -a` exited 23 on vfat (`failed to set permissions on …/backup/Public: Operation not permitted`) → fstype-aware options (`-rt --omit-dir-times` for vfat/msdos/exfat/ntfs/ntfs3/fuseblk, `-a` otherwise). Note: hotplug misfire fixed 2027-01-01 (only `DEVTYPE=disk` USB block devices trigger; internal SATA events no longer launch it or log errors). Needs the rebuilt image (kmod-usb-ehci/usb2/ohci in packages.txt; GPIOA18 init script) flashed |
 
 ## Resilience
 
 | Check | Method | Result |
 |---|---|---|
-| Reboot loop (3×) | repeated reboots | Partial — repeated power-cycles boot unattended with no console interaction; a counted 3× run not recorded (single normal reboot to SSH took ~93 s on 2027-01-01) |
+| Reboot loop (3×) | repeated reboots | Passed 2027-01-01 — three consecutive `sync; reboot` cycles; SSH back after 89.8 s, 89.7 s and 90.1 s; each boot `root=/dev/sda4 rootwait`, env `current_kernel=kernel2 num_boot_tries=0`, bootslot log `booted kernel2 (env: current_kernel=kernel2 num_boot_tries=1) -> current_kernel=kernel2 num_boot_tries=0`, hostname <PRIVATE_NAS_HOSTNAME>, <PRIVATE_LAN_IP>, LED state 1, `/srv/data` mounted (453.4 GiB, read/write sha256 test passed), smbd up (4 procs) |
 | U-Boot failover rollback | hide slot 1 `uImage` (renamed `uImage.bak`), set `current_kernel=kernel1`, reboot | Passed 2027-01-01 — 4 failed tries, U-Boot then booted the other slot; `seagate-bootslot` logged `booted kernel2 (env: current_kernel=kernel1 num_boot_tries=4) -> current_kernel=kernel2 num_boot_tries=0`; back over SSH after ~150 s; slot 1 `uImage` restored (sha256 `985167f1…`) |
-| Power-cut during normal op | cut power, confirm boot | ☐ (power-cycle after a clean `poweroff` is verified) |
-| Recovery drill | restore stock system from independent backup | ☐ |
+| Power-cut during normal op | cut power while running, restore, confirm unattended boot | Passed 2027-01-01 — user removed and restored power; unattended boot, env `kernel2`/`0`, bootslot `tries 1 -> 0`; ext4 journal recovered both filesystems (`EXT4-fs (sda4): recovery complete`, `EXT4-fs (dm-0): recovery complete`); `/srv/data` mounted, smbd 4 procs, LED 1, hostname <PRIVATE_NAS_HOSTNAME>, <PRIVATE_LAN_IP>; fresh uptime ~54 s at first SSH check; no fs/ATA errors in dmesg |
+| Recovery drill | restore stock system from independent backup | N/A — original disk retired and repurposed as a direct attachment on a server (user decision 2027-01-01); spare is the primary disk |
 
 ## Notes / issues
 
@@ -401,3 +404,98 @@ current_kernel=kernel2 num_boot_tries=0` and committed the flip. SSH was
 back after ~150 s; slot 1 `uImage` restored (`985167f1…`); a normal reboot
 then booted slot 2 directly (tries 1→0, log line as above with
 `current_kernel=kernel2`).
+
+## Counted reboot loop, abrupt power-cut and USB-backup hotplug fix (2027-01-01)
+
+- Three consecutive `sync; reboot` cycles: SSH back after 89.8 s, 89.7 s and
+  90.1 s. Every boot: `root=/dev/sda4 rootwait`, `current_kernel=kernel2`,
+  `num_boot_tries=0` (bootslot log `num_boot_tries=1 -> 0`), hostname
+  `<PRIVATE_NAS_HOSTNAME>`, <PRIVATE_LAN_IP>, LED state 1, `/srv/data` mounted (453.4 GiB,
+  512 KiB random write + sha256 verified), smbd 4 procs, no fs/ATA errors.
+- Abrupt power cut while running (user pulled and restored power): unattended
+  boot; `EXT4-fs (sda4): recovery complete` and `EXT4-fs (dm-0): recovery
+  complete`; env `kernel2`/`0`; data mounted, smbd up, LED 1, <PRIVATE_LAN_IP>;
+  fresh uptime ~54 s at first SSH check.
+- Bug found during these tests: `/etc/hotplug.d/block/40-seagate-backup`
+  triggered on every internal SATA block event at boot (`sda`, `sda1`…`sda8`),
+  logging `could not acquire backup lock` and waiting 30 s for a USB target
+  (`timed out waiting for a uniquely marked USB backup destination`).
+  Fixed in `openwrt/files/etc/uci-defaults/10-seagate-central`: only
+  `DEVTYPE=disk` add events whose sysfs path has a `*/usb*` ancestor trigger
+  the backup; `usb-backup.sh` does `mkdir -p /var/lock` first and exits quietly
+  (log: `backup already running`) when the lock directory already exists.
+  Updated files deployed on the running box; simulated internal `sda` add
+  event produced no log line and no launch. Needs to be included in the next
+  image build.
+
+## USB VBUS power and rsync USB backup verified (2027-01-01)
+
+The USB thumbdrive did not enumerate and its LED stayed off (no power). Root
+cause: on this board **GPIOA18 (sysfs gpio 18, GPIOA chip) enables the USB port
+VBUS power switch**. The stock GPL source confirms it in
+`sources/GPL/initscripts/usb_on`:
+
+```sh
+echo 18 > /sys/class/gpio/export
+echo out > /sys/class/gpio/gpio18/direction
+echo 1 > /sys/class/gpio/gpio18/value
+```
+
+The stock sdhci init even warns that switching the SD pinmux (`GPIOA` bits 2 +
+16–28) "stops USB working" because it takes GPIOA18 away from USB. Attempts
+with the OTG core's DRVVBUS pin (MISC `0x14` bit 3, MISC `0x808` otgdisable
+bit 10, HPRT0 PrtPwr) and plain GPIOA2/GPIOA3 toggles did nothing; GPIOA18
+high powered the port immediately.
+
+Two host-controller module gaps had to be fixed first (earlier in the day):
+
+- `ehci-hcd` / `ehci-platform` / `ohci-hcd` / `ohci-platform` compiled into the
+  image but were not packaged: nothing selected them in `packages.txt`, so
+  OpenWrt's kmod override forced `CONFIG_USB_EHCI_HCD`, `USB_EHCI_HCD_PLATFORM`,
+  `USB_OHCI_HCD` and `USB_OHCI_HCD_PLATFORM` to "not set" despite the kernel
+  fragment's `=y`. Fixed by adding `kmod-usb-ehci`, `kmod-usb2`,
+  `kmod-usb-ohci` to `openwrt/config/packages.txt` and removing the stale
+  `=y` USB HCD/storage lines from `openwrt/config/kernel-cns3xxx.cfg`
+  (leaving `CONFIG_USB_SUPPORT=y`). Manual `insmod` proof: `ehci-platform.0:
+  USB 2.0 started, EHCI 1.00 ... irq 64, io mem 0x82000000` and
+  `ohci-platform.0: Generic Platform OHCI controller ... irq 91, io mem
+  0x88000000`.
+- VBUS is now enabled at boot by `openwrt/files/etc/init.d/seagate-usbpower`
+  (`S12seagate-usbpower`), exporting gpio 18, direction out, value 1.
+
+Verification on the running box (2027-01-01):
+
+1. After `echo 18 > export; out; 1`, the drive enumerated:
+   `usb 1-1: new high-speed USB device number 2 using ehci-platform`,
+   `scsi 2:0:0:0: Direct-Access Generic Flash Disk 1.68`,
+   `sd 2:0:0:0: [sdb] 7639040 512-byte logical blocks: (3.91 GB/3.64 GiB)`,
+   `sdb: sdb1`; `block info` shows `sdb1: UUID="<PRIVATE_USB_VOLUME_ID>" VERSION="FAT32"`.
+2. Created `.seagate-backup-target` at the USB root, added a `fstab` mount
+   stanza (`uuid <PRIVATE_USB_VOLUME_ID>`, target `/mnt/usbbackup`, enabled 1), `block mount`
+   mounted it (`vfat rw`), and a simulated block `add` for `sdb` invoked
+   `/etc/hotplug.d/block/40-seagate-backup`:
+   `seagate-backup: USB block device sdb added, scheduling backup` →
+   `seagate-backup: backup to /mnt/usbbackup/backup finished`.
+3. Bug found and fixed: `rsync -a` failed on the vfat destination with exit 23
+   (`rsync: [generator] failed to set permissions on
+   "/mnt/usbbackup/backup/Public": Operation not permitted (1)`). `usb-backup.sh`
+   now reads the destination filesystem from `/proc/mounts` and uses
+   `-rt --omit-dir-times` for `vfat|msdos|exfat|ntfs|ntfs3|fuseblk`, `-a`
+   otherwise. Re-run: RC 0, `backup/` holds 492 KiB including
+   `Public/fixture.txt` and `mtd0-before.bin`; log line confirmed.
+4. The test left the empty `.seagate-backup-target` marker and `backup/`
+   directory on the user's thumbdrive; `fstab` has the `/mnt/usbbackup` entry.
+
+Remaining: the rebuilt image (kmods + `seagate-usbpower` + rsync fix + hotplug
+fix) needs to be flashed; `openwrt/files/etc/init.d/seagate-usbpower` covers
+VBUS at boot and the kmod packages cover the HCDs.
+
+Verified after flash (2027-01-01 13:04-13:05 UTC, LuCI "Flash image" →
+`out/seagate-central-ext4-sysupgrade.img.gz` sha256 `221b10c5…75a6`):
+booted the inactive slot (`root=/dev/sda3 rootwait`, env `current_kernel=kernel1
+num_boot_tries=0`); `seagate-usbpower: USB VBUS enabled (GPIOA18 high)`;
+`ehci-platform.0` (irq 64) and `ohci-platform.0` (irq 91) registered at 4.5-4.6 s;
+`usb 1-1: new high-speed USB device number 2 using ehci-platform` at 47.2 s,
+`sdb` 7639040 blocks, `sdb1`; fstab auto-mounted `/dev/sdb1` on `/mnt/usbbackup`
+(vfat rw); hotplug logged `USB block device sdb added, scheduling backup` →
+`backup to /mnt/usbbackup/backup finished` at 13:05:07, fully unattended.

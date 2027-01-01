@@ -164,7 +164,13 @@ declare the backup verified.
   fstab to mount it under `/mnt` or `/media` on insertion. The firmware does
   not automatically enable mounting arbitrary USB disks. Only one marked USB
   filesystem may be mounted at a time. Backups go into its `backup` directory;
-  files removed from the NAS are not deleted from the backup.
+  files removed from the NAS are not deleted from the backup. Destinations
+  formatted vfat/exfat/ntfs get `rsync -rt --omit-dir-times` (they reject
+  chmod/chown, which makes plain `rsync -a` exit 23); ext4 targets get `-a`.
+- The USB port's VBUS power switch is enabled by `/etc/init.d/seagate-usbpower`
+  (`S12seagate-usbpower`): gpio 18 (GPIOA18) exported, output, high — same as
+  stock `/etc/init.d/usb_on`. The EHCI/OHCI host modules come from
+  `kmod-usb-ehci`, `kmod-usb2`, `kmod-usb-ohci`.
 
 ## Recovery
 

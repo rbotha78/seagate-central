@@ -230,13 +230,10 @@ U-Boot rewrites on every boot anyway.
 
 ## Installation status
 
-**Installation on the original NAS disk is disabled.** An explicitly
-authorized spare-disk experiment does not approve original-disk installation.
-The observed
-stock root filesystem is live, and bootloader selection and recovery
-have not been verified. A kernel-slot switch alone cannot restore an
-overwritten root filesystem. The captured boot command loads a `uImage` file
-from partition 1, rather than a raw kernel image.
+**The spare disk is the unit's primary disk (2027-01-01).** The original 2 TB
+disk was never written by this project; it was retired and repurposed as a
+direct attachment on a server. `scripts/prepare-openwrt-test-disk.py` stays
+guarded to USB-attached spare disks by `/dev/disk/by-id/usb-*` link.
 
 On the spare test unit the boot chain is verified: the stock SPI U-Boot was
 flashed with a patched image whose AHCI command wait is long enough for the
@@ -250,6 +247,11 @@ drive and connecting it to a computer with a powered USB-to-SATA adapter.
 The NAS USB port is for external drives, not connection to a computer.
 
 See `docs/storage-layout.md` for the observed partition map and safeguards.
-On-device status: OpenWrt boots from the spare test disk and serves SSH, LuCI
-and SMB; see `docs/test-report.md` for the verified checks and the remaining
-unknowns (original-disk install, recovery drill, resilience tests).
+On-device status: OpenWrt runs from the spare disk (now the primary disk) and
+serves SSH, LuCI, SMB and Avahi/mDNS; A/B sysupgrade, failover rollback, a
+counted 3× reboot loop, an abrupt power-cut and an rsync USB-backup run have
+passed. The USB port needs two image pieces: the EHCI/OHCI host modules
+(`kmod-usb-ehci`, `kmod-usb2`, `kmod-usb-ohci` in `packages.txt`) and the
+`seagate-usbpower` init script, which drives GPIOA18 high to switch USB VBUS
+power (same as the stock `/etc/init.d/usb_on`). Without GPIOA18 the controller
+sees no connect and a plugged drive stays unpowered. See `docs/test-report.md`.
