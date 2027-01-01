@@ -318,3 +318,51 @@ any case.)
 - Update 2026-12-31: boot chain now verified on the spare disk (see Physical
   bring-up). Original-disk installation is still disabled; it needs an
   independent restorable backup and a verified recovery procedure.
+
+## Sysupgrade over the A/B slots — verified 2027-01-01
+
+Implemented OpenWrt `sysupgrade` for this board using the stock slot scheme
+(`docs/stock-update-mechanism.md`): `lib/upgrade/platform.sh`
+(`platform_check_image`, `platform_do_upgrade`, `platform_copy_config`),
+`/etc/init.d/seagate-bootslot` (boot-success hook: sets `current_kernel` to
+the booted slot and `num_boot_tries` 0), `uboot-envtools` with
+`/etc/fw_env.config` (`/dev/mtd1`, `/dev/mtd2`), `lib/preinit/02_sysinfo`
+(board name `seagate-central`; no device tree on this board) and
+`CONFIG_MTD_SPI_NOR_USE_4K_SECTORS=y` (required for the env partitions to be
+writable — with 64 KiB erase blocks the MTD core forces them read-only and
+`fw_setenv` fails with `Can't open /dev/mtd1: Permission denied`).
+
+Flow tested on the unit (`sysupgrade -v /tmp/upgrade.img.gz`, image
+`seagate-central-ext4-sysupgrade.img.gz`):
+
+- on-device validation (`/usr/libexec/validate_firmware_image`):
+  `fwtool_device_match: true`, `valid: true`, `allow_backup: true`
+- upgrade from active slot 1 → writes slot 2: fresh ext2 on `/dev/sda2`
+  (label `kernel2`) with the `uImage` file; ext4 image streamed to
+  `/dev/sda4` and grown to 1.0 GiB with `resize2fs`; `/sysupgrade.tgz`
+  placed in the new rootfs; `fw_setenv current_kernel kernel2
+  num_boot_tries 0`; reboot
+- booted slot 2: `/proc/cmdline` `console=ttyS0,38400 mem=256M
+  root=/dev/sda4 rootwait`; log `seagate-bootslot: booted kernel2 (env:
+  current_kernel=kernel2 num_boot_tries=1) -> current_kernel=kernel2
+  num_boot_tries=0`; root fs 1.0 GiB; `/srv/data` 453.4 GiB mounted; config
+  restored (hostname `<PRIVATE_NAS_HOSTNAME>`, IP <PRIVATE_LAN_IP>, `nas` Samba user,
+  `[Public]` → `/srv/data/Public`, LED state 1); `/sysupgrade.tgz` consumed
+- second upgrade from slot 2 → writes slot 1 (`current_kernel kernel1`);
+  reboot: `/proc/cmdline` `root=/dev/sda3 rootwait`, env `current_kernel=
+  kernel1 num_boot_tries=0`, `/tmp/sysinfo/board_name` = `seagate-central`
+  and `model` = `Seagate Central` (fixed preinit hook), config intact,
+  image re-validates `valid: true`
+
+Two bugs from the first (failed) transition were fixed: the kernel/rootfs
+split is byte-exact (`head -c` / `tail -c +N`; a sector-rounded skip had
+shifted the ext4 image by 168 bytes), and `fw_setenv -l /tmp` is used
+because the stage-2 ramfs has no `/run` for the default lock file.  The
+first transition also needed the new kernel written to slot 1's `uImage`
+file by hand, because the older 64 KiB-sector kernel could not write the
+env variables.
+
+The boot-success hook also normalises the previously stuck env state: the
+unit had `current_kernel=kernel2` with `num_boot_tries` climbing every boot
+(booting OpenWrt only via U-Boot's failover branch); after the first boot
+of this firmware `current_kernel=kernel1`, `num_boot_tries=0`.

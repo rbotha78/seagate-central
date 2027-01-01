@@ -1,0 +1,46 @@
+#!/bin/sh /etc/rc.common
+#
+# Seagate Central boot-success hook (OpenWrt equivalent of the stock
+# /etc/init.d/ba-bootup-success).
+#
+# U-Boot increments and saves num_boot_tries on every boot; when it is above
+# 3 the next boot uses the slot opposite to current_kernel (failover).  After
+# a successful boot we must therefore:
+#   - record the slot we actually booted (commit a failover flip), and
+#   - reset num_boot_tries to 0.
+# Both are written in a single fw_setenv transaction (script mode) so the
+# environment is never left in a half-updated state.
+#
+# Slots: kernel1 = /dev/sda1 + /dev/sda3, kernel2 = /dev/sda2 + /dev/sda4.
+# U-Boot passes root=/dev/sda3 or root=/dev/sda4 accordingly.
+
+START=95
+
+seagate_bootslot_reconcile() {
+	local slot cur tries
+
+	[ -x /usr/sbin/fw_printenv ] || return 0
+	[ -x /usr/sbin/fw_setenv ] || return 0
+
+	case "$(sed -n 's/.*root=\([^ ]*\).*/\1/p' /proc/cmdline)" in
+		/dev/sda4) slot="kernel2" ;;
+		*)         slot="kernel1" ;;
+	esac
+
+	cur="$(fw_printenv -n current_kernel 2>/dev/null)"
+	tries="$(fw_printenv -n num_boot_tries 2>/dev/null)"
+	[ -n "$cur" ] || return 0
+
+	[ "$cur" = "$slot" ] && [ "$tries" = "0" ] && return 0
+
+	logger -t seagate-bootslot \
+		"booted $slot (env: current_kernel=$cur num_boot_tries=$tries) -> current_kernel=$slot num_boot_tries=0" 2>/dev/null
+	printf 'current_kernel %s\nnum_boot_tries 0\n' "$slot" | \
+		fw_setenv -l /tmp -s - 2>/dev/null || \
+		logger -t seagate-bootslot "fw_setenv failed" 2>/dev/null
+
+	return 0
+}
+
+start() { seagate_bootslot_reconcile; }
+boot() { seagate_bootslot_reconcile; }

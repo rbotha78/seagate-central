@@ -91,6 +91,13 @@ offline-validated, then installed on the spare test disk where OpenWrt boots
 to userspace with working Ethernet/DHCP, SSH, LuCI and SMB — see
 `docs/test-report.md`. Installation is still spare-disk only.
 
+`make-images.sh` runs `e2fsck` on the ext4 rootfs; when a local OpenWrt
+host-tool prefix is in use, put its `usr/sbin` on `PATH` too, not just
+`bin`/`usr/bin`.
+
+For the firmware update path see "Firmware upgrades (LuCI / sysupgrade,
+A/B slots)" below.
+
 ## Virtual userspace test
 
 Additional host tools: `qemu-system-arm`, `debugfs`, `resize2fs`, `e2fsck`,
@@ -178,6 +185,43 @@ artifacts are not modified.
 Without `--write USB_ID`, it prepares/checks copies without disk writes.
 With explicit authorization, it verifies both complete partition readbacks
 and post-lock cleanup. This is still a hardware experiment, not proof of boot.
+
+## Firmware upgrades (LuCI / sysupgrade, A/B slots)
+
+OpenWrt's own upgrade path works on this board and mirrors the stock firmware:
+two A/B slots selected from the SPI U-Boot environment
+(`docs/stock-update-mechanism.md` has the stock analysis).
+
+| slot | kernel (ext2 + `uImage` file) | rootfs (ext4) |
+|------|-------------------------------|---------------|
+| 1 (`kernel1`) | `/dev/sda1` | `/dev/sda3` |
+| 2 (`kernel2`) | `/dev/sda2` | `/dev/sda4` |
+
+- `lib/upgrade/platform.sh` validates the ext4 sysupgrade image and writes
+  it to the **inactive** slot: fresh ext2 kernel partition + `uImage` file,
+  ext4 rootfs image streamed to the other rootfs partition (grown with
+  `resize2fs`), then `fw_setenv current_kernel <new> num_boot_tries 0`.
+- `etc/init.d/seagate-bootslot` (OpenWrt equivalent of the stock
+  `ba-bootup-success`) clears `num_boot_tries` after every successful boot
+  and commits whichever slot actually booted (needed for U-Boot's failover).
+- The config archive `/tmp/sysupgrade.tgz` is placed in the new rootfs as
+  `/sysupgrade.tgz` and restored on first boot (same path as the USB
+  installer).
+- U-Boot boots the other slot after 3 failed boot tries, so a bad image
+  rolls back by itself.
+
+Upload the **gzip ext4** image: `out/seagate-central-ext4-sysupgrade.img.gz`
+(LuCI *Backup / Flash Firmware → Flash image…* or
+`sysupgrade /tmp/…img.gz`). The squashfs sysupgrade file is rejected.
+
+Support pieces in the image: `uboot-envtools` (`fw_printenv`/`fw_setenv`),
+`/etc/fw_env.config` (mtd1/mtd2), `lib/preinit/02_sysinfo` (board name
+`seagate-central` without a device tree, so fwtool device matching works) and
+`CONFIG_MTD_SPI_NOR_USE_4K_SECTORS=y` — with the default 64 KiB erase blocks
+the 32 KiB env partitions are forced read-only by the MTD core and
+`fw_setenv` cannot write. Nothing here writes SPI NOR U-Boot itself; only
+the `current_kernel` / `num_boot_tries` env variables are touched, which
+U-Boot rewrites on every boot anyway.
 
 ## Installation status
 

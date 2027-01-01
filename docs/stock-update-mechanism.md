@@ -170,3 +170,25 @@ Until the OpenWrt boot-success hook exists, do **not** reset
 `num_boot_tries` while `current_kernel=kernel2`. To normalise state one
 should: `fw_setenv current_kernel kernel1` **and** `fw_setenv num_boot_tries 0`
 (both in the same env write), so U-Boot boots slot 1 by the normal branch.
+
+## Implemented in OpenWrt (2027-01-01)
+
+- `lib/upgrade/platform.sh`: image check (gzip uImage + ext4 rootfs) and
+  `platform_do_upgrade` to the inactive slot, byte-exact uImage/rootfs
+  split, plus `platform_copy_config` putting `sysupgrade.tgz` in the new
+  rootfs.
+- `/etc/init.d/seagate-bootslot` = `ba-bootup-success`: records the booted
+  slot and clears `num_boot_tries` (single `fw_setenv -s -` transaction).
+- `uboot-envtools` + `/etc/fw_env.config` (mtd1/mtd2, 0x8000 env, 0x1000
+  sector); `lib/preinit/02_sysinfo` supplies board name `seagate-central`.
+- Kernel: `CONFIG_MTD_SPI_NOR_USE_4K_SECTORS=y` is required — with the
+  default 64 KiB erase blocks the MTD core forces the 32 KiB env partitions
+  read-only ("doesn't end on an erase/write block -- force read-only") and
+  `fw_setenv` fails with `Can't open /dev/mtd1: Permission denied`.
+- `fw_setenv`'s default lock dir is `/run`, which does not exist in the
+  stage-2 ramfs: pass `-l /tmp`.
+
+The stuck live state described in the caveat above (`current_kernel=kernel2`,
+`num_boot_tries` growing) was normalised by the first boot of this firmware:
+`current_kernel=kernel1`, `num_boot_tries=0`.  The two-hop upgrade test
+(slot 1 → slot 2 → slot 1) is recorded in `docs/test-report.md`.

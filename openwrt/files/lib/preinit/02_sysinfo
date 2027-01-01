@@ -1,0 +1,27 @@
+do_sysinfo_generic() {
+	local compat=""
+
+	mkdir -p /tmp/sysinfo
+
+	# device tree boards: compatible string is the board name
+	if [ -e /proc/device-tree/compatible ]; then
+		compat="$(strings /proc/device-tree/compatible 2>/dev/null | head -1)"
+	fi
+
+	if [ -n "$compat" ]; then
+		[ -e /tmp/sysinfo/board_name ] || \
+			echo "$compat" > /tmp/sysinfo/board_name
+		[ ! -e /tmp/sysinfo/model -a -e /proc/device-tree/model ] && \
+			echo "$(cat /proc/device-tree/model)" > /tmp/sysinfo/model
+	else
+		# Seagate Central boots via ATAGS (no device tree; /proc/device-tree
+		# may exist but be empty).  Use the image metadata supported_devices
+		# name so fwtool_check_image / LuCI sysupgrade accept the firmware.
+		[ -e /tmp/sysinfo/board_name ] || \
+			echo "seagate-central" > /tmp/sysinfo/board_name
+		[ -e /tmp/sysinfo/model ] || \
+			echo "Seagate Central" > /tmp/sysinfo/model
+	fi
+}
+
+boot_hook_add preinit_main do_sysinfo_generic

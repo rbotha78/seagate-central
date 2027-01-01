@@ -39,3 +39,7 @@ e2fsprogs
 resize2fs
 tune2fs
 dumpe2fs
+
+
+# --- U-Boot environment access (A/B slot selection, sysupgrade) ---
+uboot-envtools
