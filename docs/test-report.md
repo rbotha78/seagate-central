@@ -254,7 +254,8 @@ any case.)
 
 | Check | Method | Result |
 |---|---|---|
-| Reboot loop (3×) | repeated reboots | Partial — repeated power-cycles boot unattended with no console interaction; a counted 3× run not recorded |
+| Reboot loop (3×) | repeated reboots | Partial — repeated power-cycles boot unattended with no console interaction; a counted 3× run not recorded (single normal reboot to SSH took ~93 s on 2027-01-01) |
+| U-Boot failover rollback | hide slot 1 `uImage` (renamed `uImage.bak`), set `current_kernel=kernel1`, reboot | Passed 2027-01-01 — 4 failed tries, U-Boot then booted the other slot; `seagate-bootslot` logged `booted kernel2 (env: current_kernel=kernel1 num_boot_tries=4) -> current_kernel=kernel2 num_boot_tries=0`; back over SSH after ~150 s; slot 1 `uImage` restored (sha256 `985167f1…`) |
 | Power-cut during normal op | cut power, confirm boot | ☐ (power-cycle after a clean `poweroff` is verified) |
 | Recovery drill | restore stock system from independent backup | ☐ |
 
@@ -376,3 +377,13 @@ restored (hostname `<PRIVATE_NAS_HOSTNAME>`, IP <PRIVATE_LAN_IP>, Samba `nas` us
 `/tmp/sysinfo/board_name` = `seagate-central`, `/sysupgrade.tgz` consumed,
 smbd listening on 139/445.  Both slots now carry the final build
 (`4496613e…` ext4 sysupgrade).
+
+Failover rollback tested (2027-01-01): slot 1 `uImage` renamed to
+`uImage.bak`, env set to `current_kernel=kernel1 num_boot_tries=0`, reboot.
+U-Boot attempted slot 1 four times (tries 1→4), then booted the opposite
+slot (slot 2) per its `num_boot_tries > 3` rule; `seagate-bootslot` logged
+`booted kernel2 (env: current_kernel=kernel1 num_boot_tries=4) ->
+current_kernel=kernel2 num_boot_tries=0` and committed the flip. SSH was
+back after ~150 s; slot 1 `uImage` restored (`985167f1…`); a normal reboot
+then booted slot 2 directly (tries 1→0, log line as above with
+`current_kernel=kernel2`).
