@@ -34,28 +34,19 @@ def read_device_file(device, partition, path):
     real = device.resolve()
     node = real.parent / (real.name + str(partition))
     if not node.exists():
-        return None
+        raise ValueError("Root partition is unavailable: {}".format(node))
     result = subprocess.run(["debugfs", "-R", "cat " + path, str(node)],
                             capture_output=True)
-    if result.returncode != 0 or not result.stdout:
+    errors = [line for line in result.stderr.decode("utf-8", "replace").splitlines()
+              if not re.match(r"^debugfs \d", line)]
+    if result.returncode != 0:
+        raise ValueError("Could not read {} from {}".format(path, node))
+    if errors and not (len(errors) == 1 and
+                       "File not found by ext2_lookup" in errors[0]):
+        raise ValueError("Could not read {} from {}: {}".format(path, node, "; ".join(errors)))
+    if errors or not result.stdout:
         return None
     return result.stdout
-
-
-def read_device_mtime(device, partition, path):
-    """mtime (as a Unix timestamp) of a file inside a partition, or None."""
-    real = device.resolve()
-    node = real.parent / (real.name + str(partition))
-    if not node.exists():
-        return None
-    result = subprocess.run(["debugfs", "-R", "stat " + path, str(node)],
-                            capture_output=True)
-    if result.returncode != 0:
-        return None
-    match = re.search(rb"mtime:\s*0x([0-9a-fA-F]+)", result.stdout)
-    if not match:
-        return None
-    return int(match.group(1), 16)
 
 
 # OpenWrt A/B slots: (kernel partition, rootfs partition). The U-Boot env
@@ -65,25 +56,18 @@ def read_device_mtime(device, partition, path):
 SLOTS = ((1, 3), (2, 4))
 
 
-def pick_old_root(device, parts):
-    """Newest OpenWrt rootfs among the slot partitions (3 or 4), or None.
-
-    The active slot is not recorded on the disk, so use the freshest /etc
-    of the two OpenWrt roots as the source for config, keys and password.
-    """
-    best = None
-    best_mtime = -1
-    for _, root_part in SLOTS:
-        if root_part not in parts:
-            continue
-        if not read_device_file(device, root_part, "/etc/openwrt_release"):
-            continue
-        mtime = read_device_mtime(device, root_part, "/etc/shadow")
-        if mtime is None:
-            mtime = 0
-        if mtime > best_mtime:
-            best, best_mtime = root_part, mtime
-    return best
+def pick_old_root(device, parts, requested=None):
+    """Require an explicit root partition whenever an OpenWrt slot exists."""
+    roots = [part for _, part in SLOTS if part in parts and
+             read_device_file(device, part, "/etc/openwrt_release")]
+    if requested is not None:
+        if requested not in roots:
+            raise ValueError("Selected config source is not an OpenWrt root partition")
+        return requested
+    if roots:
+        raise ValueError("OpenWrt root found; specify --config-source 3 or 4 "
+                         "using the active NAS root partition")
+    return None
 
 
 def password_hash_field(value):
@@ -100,14 +84,14 @@ KEEP_PATHS = (
     "etc/hosts", "etc/inittab", "etc/profile", "etc/shells", "etc/shinit",
     "etc/sysctl.conf", "etc/rc.local", "etc/crontabs", "etc/nftables.d",
     "etc/dnsmasq.d", "etc/samba", "etc/uhttpd.crt", "etc/uhttpd.key",
-    "etc/luci-uploads", "etc/udhcpc.user.d", "etc/odhcp6c.user.d",
+    "etc/luci-uploads", "etc/udhcpc.user.d", "etc/odhcp6c.user.d", "etc/smartd.conf",
     "etc/xattr.conf", "etc/ppp/ip-up", "etc/ppp/ip-down",
     "etc/ppp/ipv6-up", "etc/ppp/ipv6-down",
 )
 
 
 def build_config_backup(device, workspace, partition=3):
-    """Tar the config keep-list out of the newest rootfs (sysupgrade -b).
+    """Tar the config keep-list out of the selected rootfs (sysupgrade -b).
 
     The result is written into the new rootfs image as /sysupgrade.tgz; the
     preinit hook 80_mount_root extracts it right after mounting root, so all
@@ -187,6 +171,8 @@ def main():
     parser.add_argument("--stock-report", type=pathlib.Path, required=True)
     parser.add_argument("--ssh-public-key", type=pathlib.Path, required=True)
     parser.add_argument("--workspace", type=pathlib.Path, required=True)
+    parser.add_argument("--config-source", type=int, choices=(3, 4),
+                        help="Active OpenWrt root partition, required for reinstalls")
     parser.add_argument("--write", help="Exact authorized USB by-id basename")
     parser.add_argument("--locked", action="store_true", help=argparse.SUPPRESS)
     args = parser.parse_args()
@@ -247,10 +233,10 @@ def main():
     # the root password hash are read from the existing OpenWrt root before
     # anything is written, so clients do not see a new host key and `passwd`
     # does not have to be re-run on every flash.  The active slot is not
-    # recorded on the disk (the U-Boot env on SPI decides), so use the newer
-    # of the two slot rootfs partitions (3 and 4).  A fresh spare has
+    # recorded on the disk (the U-Boot env on SPI decides), so require the
+    # user to select the active root partition (3 or 4). A fresh spare has
     # neither, and falls back to dropbear key generation + a random password.
-    old_root = pick_old_root(args.device, parts)
+    old_root = pick_old_root(args.device, parts, args.config_source)
     print("Existing OpenWrt root source: partition {}".format(
         old_root if old_root else "none (fresh spare)"), flush=True)
     preserved_keys = {}
@@ -280,6 +266,8 @@ def main():
         ", hostname " + preserved_hostname if preserved_hostname else ""),
         flush=True)
     config_backup = build_config_backup(args.device, workspace, old_root) if old_root else None
+    if old_root and not config_backup:
+        raise ValueError("Could not back up configuration from selected root partition")
     if config_backup:
         print("Config backup for first-boot restore: {} ({} bytes)".format(
             config_backup.name, config_backup.stat().st_size), flush=True)

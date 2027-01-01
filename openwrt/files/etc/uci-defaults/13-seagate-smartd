@@ -1,0 +1,14 @@
+#!/bin/sh
+
+[ -x /etc/init.d/smartd ] || exit 1
+
+if [ ! -e /etc/smartd.conf ] ||
+   [ "$(cat /etc/smartd.conf)" = "/dev/hdb -H" ]; then
+    printf '%s\n' '/dev/sda -a -n standby,q' > /etc/smartd.conf || exit 1
+fi
+
+if [ "$(cat /etc/smartd.conf)" = "/dev/sda -a -n standby,q" ]; then
+    /etc/init.d/smartd enable || exit 1
+fi
+
+exit 0

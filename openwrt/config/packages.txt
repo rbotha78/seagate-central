@@ -35,6 +35,7 @@ kmod-fs-exfat
 
 # --- Monitoring / tools ---
 smartmontools
+smartd
 hdparm
 usb-modeswitch
 wireless-tools

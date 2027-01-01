@@ -153,12 +153,12 @@ set:
 | SMB (`samba4`) | `<PRIVATE_NETWORK_SHARE>` share over `/srv/data/Public` (stock layout), guest ok + read/write. Windows 11 blocks guest logons by default → Samba user `nas` created (`smbpasswd`). Note: `smb.conf` `interfaces=<ip>` is generated at start — after an IP change run `/etc/init.d/samba4 restart` |
 | Production cleanup build | no `CONFIG_DEBUG_CNS3XXX` markers/prints; fresh install boots clean (dmesg has no debug lines); DHCP stock lease with no manual uci |
 
-Known cosmetic issues: the GPT "Alternate header not at end of disk" warning
-and the LVM PV-size warning were resolved on 2026-12-31 (the adapted spare
+The GPT "Alternate header not at end of disk" warning and the LVM PV-size
+warning were resolved on 2026-12-31 (the adapted spare
 GPT placed the backup header 48 sectors short of the disk end; fixed in
-place — see `docs/storage-layout.md`); `jitterentropy_rng` init fails (no
-compliant host timer; module unused); `poweroff` writes the SoC hibernate
-state and does not cut board power, so the switch still has to be turned off
+place — see `docs/storage-layout.md`). Boot-time random initialization
+warnings require follow-up, as recorded below. `poweroff` writes the SoC
+hibernate state and does not cut board power, so the switch still has to be turned off
 after the console goes quiet. The earlier post-shutdown RCU warning
 (irq_work to the stopped CPU) is fixed by the WFI park in
 `cns3xxx_power_off` (`local_irq_disable(); for(;;) wfi();`):
@@ -232,8 +232,8 @@ image into partitions 3 and 4 — instead of only slot 1. Because U-Boot's
 `current_kernel` in the SPI environment selects the booted slot and the disk
 does not record it, a slot-1-only reinstall could be ignored when the board
 was booting slot 2. The install report now carries `config_source_partition`
-(3 or 4, chosen by the newer `/etc/shadow` mtime among partitions that hold
-an OpenWrt rootfs; `null` on a fresh spare), and all four partition readbacks
+(3 or 4, explicitly selected by `--config-source` when OpenWrt is present;
+`null` on a fresh spare), and all four partition readbacks
 are verified in `checks`. Helper functions (slot selection, config backup,
 kernel-slot image build) are covered by a synthetic ext2/ext4 host test;
 the full installer still needs the NAS bare disk on the host to run
@@ -243,9 +243,9 @@ end-to-end (it refuses anything but a `/dev/disk/by-id/usb-*` link).
 
 | Check | Method | Result |
 |---|---|---|
-| Independent backup and restoration verified | procedure to be established | Passed 2027-01-01 — restore test: 64 KiB random `Public/restore-test.bin` written to `/srv/data`, backed up via `usb-backup.sh`, then copied back from `/mnt/usbbackup/backup/Public/` after deleting the source; sha256 `02b349c4…` identical on NAS, USB backup and restored copy |
+| Independent backup and restoration verified | restore a test file from the USB backup | Partial, 2027-01-01 — a 64 KiB random `Public/restore-test.bin` was backed up, deleted and restored with matching sha256 `02b349c4…`; a full data or disaster-recovery restore has not been tested |
 | Bootloader slot mapping verified | captured `bootcmd` loads `uImage` from partition 1; stock GPT preserved | Passed (read-only) |
-| Safe installation procedure verified | `prepare-openwrt-test-disk.py` on the spare only; original-disk installation disabled | Passed for the spare; N/A for the original disk (retired 2027-01-01, repurposed as a server direct-attach) |
+| Safe installation procedure verified | `prepare-openwrt-test-disk.py` on the spare only; original-disk installation disabled | Earlier installer passed on the spare; the later A/B-aware installer has not been tested end-to-end. Original disk retired and repurposed |
 
 ## Boot
 
@@ -486,8 +486,8 @@ Verification on the running box (2027-01-01):
 4. The test left the empty `.seagate-backup-target` marker and `backup/`
    directory on the user's thumbdrive; `fstab` has the `/mnt/usbbackup` entry.
 
-Remaining: the rebuilt image (kmods + `seagate-usbpower` + rsync fix + hotplug
-fix) needs to be flashed; `openwrt/files/etc/init.d/seagate-usbpower` covers
+At that stage the rebuilt image (kmods + `seagate-usbpower` + rsync fix +
+hotplug fix) still needed flashing; `openwrt/files/etc/init.d/seagate-usbpower` covers
 VBUS at boot and the kmod packages cover the HCDs.
 
 Verified after flash (2027-01-01 13:04-13:05 UTC, LuCI "Flash image" →
@@ -502,20 +502,53 @@ num_boot_tries=0`); `seagate-usbpower: USB VBUS enabled (GPIOA18 high)`;
 
 ## SMART, swap and backup restore (2027-01-01 afternoon)
 
-- **SMART:** the drive shipped with SMART disabled (`smartctl -s on /dev/sda`
-  → `SMART Enabled.`). Health PASSED, temperature 31 °C. Attributes: 0
+- **SMART at this earlier test:** the drive shipped with SMART disabled
+  (`smartctl -s on /dev/sda` → `SMART Enabled.`). Health PASSED, temperature
+  31 °C. Attributes: 0
   reallocated sectors, 0 pending, 0 offline uncorrectable, 0 raw read errors,
   4 UDMA CRC errors, 1 multi-zone error, 6 G-sense errors, 107,857 load cycles
   (expected for a laptop-class disk), 624 power cycles, 743 start/stops.
-  `smartctl` 7.5 and `hdparm` are in the image; no `smartd` daemon runs
-  (poll with `smartctl -H /dev/sda`).
+  `smartctl` 7.5 and `hdparm` were in that image; `smartd` was not yet
+  installed. The later update below includes and runs `smartd`.
 - **Swap:** the stock swap partition `/dev/sda6` (1 GiB, UUID
   `<PRIVATE_FILESYSTEM_UUID>`) was present but disabled. Enabled
   with `uci set fstab.@swap[0].enabled=1` + `swapon`; `/sbin/block mount`
   (the boot-time fstab service) activates it, verified after `swapoff`.
-  `10-seagate-central` now enables it by UUID on fresh installs too.
+  The updated first-boot setup detects the UUID of swap on `/dev/sda6` and
+  creates or enables its fstab entry on fresh setups. Host tests passed; the
+  change has not been verified on a fresh physical installation.
 - **Restore test:** wrote 64 KiB random `Public/restore-test.bin`, ran
   `usb-backup.sh`, confirmed the copy in `/mnt/usbbackup/backup/Public/`
   (sha256 `02b349c4…`), deleted the file from `/srv/data/Public/`, copied it
   back from the backup and confirmed the same sha256. Restore verified.
 - The file `restore-test.bin` is left in `/srv/data/Public` and in the backup.
+
+## Installer selection, swap defaults and SMART monitoring update
+
+The revised installer requires an explicit OpenWrt root partition and rejects
+unreadable slot filesystems. Fresh-install swap is detected from `/dev/sda6`;
+existing fstab configurations are preserved. `smartd` monitors `/dev/sda` and
+logs locally after first boot. Nine host tests passed, including synthetic
+ext4 slot/config extraction, swap cases and SMART default preservation.
+
+The OpenWrt build and offline image validator passed. The ext4 sysupgrade image
+contains the verified kernel, rootfs, first-boot scripts and `smartd`; its
+SHA-256 is `f3438c6ab5a46643feb388fae1c441c87a8b5f62423b0546d167d9e188d9d4fe`.
+The user flashed this image. Read-only SSH inspection found slot 1 booted
+(`/dev/sda3`, `current_kernel=kernel1`, `num_boot_tries=0`); `smartd` was
+enabled, running and monitoring `/dev/sda`, and SMART health reported PASSED.
+Swap was active, `/srv/data` was mounted read-write, Samba, Avahi, LuCI and
+Dropbear were running, and USB backup completion was logged. SSH, HTTP(S)
+and SMB were reachable and LuCI HTTPS returned 200. No SMART alert was
+generated or tested. This does not test a fresh install or the revised
+reinstaller end-to-end.
+
+On this first post-flash boot, the log reported early uninitialized-random
+reads and jitterentropy initialization failures; `crng init done` appeared
+at about 23 seconds. `rng_available` reported `none`. The seed service logged
+that `/etc/urandom.seed` was missing at boot, then saved it later; inspection
+found the file present with mode `0600`. `urandom_seed` and `urngd` were
+enabled and `urngd` was running. The NAS was not rebooted during inspection,
+so persistence and warnings on the next boot have not been verified. Later
+initialization does not establish whether any earlier security-sensitive
+values were affected.

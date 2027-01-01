@@ -127,27 +127,21 @@ while [ "$i" -lt 32 ]; do
     i=$((i+1))
 done
 
-# Enable the stock swap partition (sda6) for headroom on 256 MiB RAM. Only
-# helpers are matched by UUID; the boot-time block service runs swapon.
-SWAP_UUID='<PRIVATE_FILESYSTEM_UUID>'
-i=0
-while [ "$i" -lt 8 ]; do
-    if [ "$(uci -q get "fstab.@swap[$i].uuid")" = "$SWAP_UUID" ]; then
-        if [ "$(uci -q get "fstab.@swap[$i].enabled")" != "1" ]; then
-            if ! uci -q set "fstab.@swap[$i].enabled='1'"; then
-                report_error "could not enable stock swap partition in fstab"
-                exit 1
-            fi
-        fi
-        break
+# On fresh setups, use the actual swap UUID on the fixed stock partition.
+# Restored fstab configurations retain their existing swap policy.
+if [ -e /etc/.seagate-fresh-fstab ]; then
+    . /lib/functions/seagate-swap.sh
+    if ! seagate_configure_stock_swap; then
+        report_error "could not configure stock swap partition in fstab"
+        exit 1
     fi
-    i=$((i+1))
-done
+fi
 
 if ! uci -q commit fstab; then
     report_error "could not commit the stock data volume fstab configuration"
     exit 1
 fi
+rm -f /etc/.seagate-fresh-fstab
 if ! /etc/init.d/fstab enable; then
     report_error "could not enable fstab service"
     exit 1

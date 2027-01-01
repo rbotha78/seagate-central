@@ -14,7 +14,7 @@ the `generic` target plus a community-style CNS3XXX board port.
   publishes its hostname and an `_smb._tcp` service so the NAS shows up in
   client network browsers)
 - **rsync** USB backup (`rsync`, `block-mount`, USB/storage kmods)
-- Drive monitoring (`smartmontools`, `hdparm`, `usbutils`)
+- Drive monitoring (`smartmontools`, `smartd`, `hdparm`, `usbutils`)
 - Filesystem support: ext4, vfat, ntfs3, exfat
 
 Ethernet is configured as a **DHCP client** on `eth0` (through `br-lan`); the
@@ -85,11 +85,11 @@ scripts/make-images.sh           # gather kernel uImage + rootfs into out/
 python3 scripts/validate-images.py  # check the new images offline
 ```
 
-Artifacts land in `out/` with `SHA256SUMS` for verification. The current
-artifacts are the production cleanup build (debug markers removed): built and
-offline-validated, then installed on the spare test disk where OpenWrt boots
-to userspace with working Ethernet/DHCP, SSH, LuCI and SMB — see
-`docs/test-report.md`. Installation is still spare-disk only.
+Artifacts land in `out/` with `SHA256SUMS` for verification. A production
+cleanup build (debug markers removed) was installed on the former spare disk,
+now the primary disk, and booted with working Ethernet/DHCP, SSH, LuCI and
+SMB — see `docs/test-report.md`. Newly built artifacts require their own
+on-device verification.
 
 `make-images.sh` runs `e2fsck` on the ext4 rootfs; when a local OpenWrt
 host-tool prefix is in use, put its `usr/sbin` on `PATH` too, not just
@@ -106,6 +106,7 @@ Additional host tools: `qemu-system-arm`, `debugfs`, `resize2fs`, `e2fsck`,
 ```sh
 scripts/build-virtual-kernel.sh "$HOME/.cache/seagate-virtual-test"
 python3 scripts/test-virtual-firmware.py "$HOME/.cache/seagate-virtual-test"
+python3 scripts/test-firmware-host.py
 ```
 
 This builds a separate RealView ARM11 kernel in the supplied workspace,
@@ -175,17 +176,22 @@ which the disk does not record, so installing only slot 1 could leave the
 board booting an old slot 2. It expands and checks a private rootfs copy,
 adds a test SSH public key, and sets a random root password on a fresh spare;
 use SSH-key access and run `passwd` after the first login before using LuCI.
-On a reinstall it reads configuration from the newer of the two OpenWrt
-rootfs partitions (3 or 4) into an OpenWrt sysupgrade-style
-backup (`sysupgrade.tgz`: `/etc/config`, `/etc/dropbear`, `/etc/shadow` and
+On a reinstall, before removing the disk, inspect `cat /proc/cmdline` on the NAS:
+`root=/dev/sda3` means slot 1 and `root=/dev/sda4` means slot 2. Supply
+`--config-source 3` or `--config-source 4` to select that root partition.
+The installer refuses to guess when an OpenWrt root is present. It reads the
+selected configuration into an OpenWrt sysupgrade-style backup
+(`sysupgrade.tgz`: `/etc/config`, `/etc/dropbear`, `/etc/shadow` and
 the rest of the keep list) and places it in the new rootfs; the preinit hook
-`80_mount_root` restores it on first boot, so all LuCI settings (hostname,
-network, firewall, samba, …) and the SSH host keys / root password survive a
-reinstall. The board uci-defaults scripts are idempotent,
+`80_mount_root` restores it on first boot, so settings from the selected slot
+(hostname, network, firewall, samba, …), SSH host keys and the root password
+can survive a reinstall. The board uci-defaults scripts are idempotent,
 so they do not overwrite restored values. SSH host keys and the root password
 hash are additionally injected directly (fallback for a fresh spare, which
 gets dropbear-generated host keys plus the random password). Original build
 artifacts are not modified.
+Independently back up and verify the live configuration before reinstalling.
+The current A/B-aware installer has not yet been tested end-to-end.
 Without `--write USB_ID`, it prepares/checks copies without disk writes.
 With explicit authorization, it writes and verifies complete readbacks of
 partitions 1–4 and the post-lock cleanup. This is still a hardware experiment,
@@ -257,3 +263,12 @@ RAM). The USB port needs two image pieces: the EHCI/OHCI host modules
 `seagate-usbpower` init script, which drives GPIOA18 high to switch USB VBUS
 power (same as the stock `/etc/init.d/usb_on`). Without GPIOA18 the controller
 sees no connect and a plugged drive stays unpowered. See `docs/test-report.md`.
+
+The image includes `smartd`, configured to monitor `/dev/sda` and report
+SMART warnings to the system log (`logread -e smartd`); it skips checks while
+the drive is in standby. These are local, volatile log messages, not email or
+push alerts. After flashing, the service was verified running and monitoring
+the disk; alert delivery was not tested. Fresh installations enable
+`/dev/sda6` swap only if it is identified as swap with a valid UUID; restored
+fstab settings are retained. Fresh-install swap detection still requires
+on-device verification.

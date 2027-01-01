@@ -36,6 +36,6 @@ define Device/seagate-central
 		usbutils rsync block-mount lvm2 \
 		kmod-usb-storage kmod-usb-storage-uas \
 		kmod-fs-ext4 kmod-fs-vfat kmod-fs-ntfs3 kmod-fs-exfat \
-		smartmontools hdparm usb-modeswitch wireless-tools curl
+		smartmontools smartd hdparm usb-modeswitch wireless-tools curl
 endef
 TARGET_DEVICES += seagate-central

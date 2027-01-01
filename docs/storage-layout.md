@@ -1,7 +1,9 @@
 # Storage Layout — Seagate Central (CNS3420)
 
 This document records the observed stock disk layout and installation risks.
-The new firmware has not been installed or validated on this device.
+OpenWrt has since been installed and tested on the former spare disk, now the
+NAS's primary disk; see `docs/test-report.md` for current results. The stock
+layout and early installation notes below describe the original discovery.
 
 ## Design goals
 
@@ -41,15 +43,15 @@ its filesystem. The installer is disabled and performs no writes.
 > `/dev/sda8` as its backing device. The firmware includes `lvm2` and the
 > first-boot script attempts to activate and validate `vg1/lv1` before mounting.
 
-## New layout (OpenWrt)
+## New layout (OpenWrt; original design notes)
 
-The proposed firmware requires a verified boot and recovery procedure:
+The initial design was:
 
 - **Kernel:** uImage (zImage wrapped for u-boot), load/entry `0x02000000`.
 - **Rootfs:** OpenWrt squashfs (default) or ext4, per the image profile.
 - **Data partition:** the first-boot script is intended to mount the stock
   LVM volume (`vg1/lv1`) at `/srv/data` and export it as an SMB share. This
-  behavior has not been verified on the device.
+  behavior has since been verified on the primary disk.
 
 ## Data preservation
 

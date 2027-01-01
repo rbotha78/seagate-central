@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Validate prepared images offline; this does not prove on-device boot."""
 
+import gzip
 import hashlib
 import os
 import pathlib
@@ -106,6 +107,18 @@ def main():
                    check=True)
     subprocess.run(["gzip", "-t", str(output / "seagate-central-ext4-sysupgrade.img.gz")],
                    check=True)
+    with gzip.open(output / "seagate-central-ext4-sysupgrade.img.gz", "rb") as upgrade:
+        upgrade_header = upgrade.read(64)
+        require(len(upgrade_header) == 64, "Truncated sysupgrade uImage header")
+        upgrade_fields = struct.unpack(">7I4B32s", upgrade_header)
+        require(upgrade_fields[0] == 0x27051956 and
+                upgrade_fields[3] == header[3] and
+                upgrade.read(upgrade_fields[3]) == image[64:],
+                "Sysupgrade does not contain the current kernel")
+        with (output / "seagate-central-rootfs-ext4.img").open("rb") as rootfs:
+            for block in iter(lambda: rootfs.read(1024 * 1024), b""):
+                require(upgrade.read(len(block)) == block,
+                        "Sysupgrade does not contain the current ext4 rootfs")
     with tempfile.TemporaryDirectory(prefix="seagate-image-check-") as temporary:
         extracted = pathlib.Path(temporary) / "root"
         subprocess.run([
@@ -114,17 +127,34 @@ def main():
             str(output / "seagate-central-rootfs-squashfs.img"), "dev/console",
         ], check=True)
         packages = (extracted / "lib/apk/db/installed").read_text()
-        for name in ("lvm2", "dropbear", "samba4-server", "block-mount", "luci"):
+        for name in ("lvm2", "dropbear", "samba4-server", "block-mount", "luci", "smartd"):
             require("\nP:" + name + "\n" in "\n" + packages,
                     "Missing rootfs package: " + name)
-        for name in ("etc/uci-defaults/10-seagate-central",
+        for name in ("usr/sbin/smartd", "etc/init.d/smartd"):
+            path = extracted / name
+            require(path.is_file() and os.access(path, os.X_OK),
+                    "Missing executable: " + name)
+            ext4_content = subprocess.run(
+                ["debugfs", "-R", "cat /" + name, str(output / "seagate-central-rootfs-ext4.img")],
+                check=True, capture_output=True).stdout
+            require(ext4_content == path.read_bytes(),
+                    "Ext4 rootfs does not contain current executable: " + name)
+        for name in ("etc/uci-defaults/09-seagate-fstab-state",
+                     "etc/uci-defaults/10-seagate-central",
                      "lib/functions/seagate.sh",
+                     "lib/functions/seagate-swap.sh",
+                     "etc/uci-defaults/13-seagate-smartd",
                      "etc/board.d/01-seagate-network",
                      "etc/uci-defaults/11-seagate-dhcp"):
-            require((extracted / name).read_bytes() ==
-                    (root / "openwrt/files" / name).read_bytes(),
+            expected = (root / "openwrt/files" / name).read_bytes()
+            require((extracted / name).read_bytes() == expected,
                     "Rootfs does not contain current configuration: " + name)
-    print("Offline image validation passed. Boot and recovery remain unverified.")
+            ext4_content = subprocess.run(
+                ["debugfs", "-R", "cat /" + name, str(output / "seagate-central-rootfs-ext4.img")],
+                check=True, capture_output=True).stdout
+            require(ext4_content == expected,
+                    "Ext4 rootfs does not contain current configuration: " + name)
+    print("Offline image validation passed. On-device testing of this build is still required.")
 
 
 if __name__ == "__main__":
