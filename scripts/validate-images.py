@@ -5,7 +5,6 @@ import gzip
 import hashlib
 import os
 import pathlib
-import pwd
 import struct
 import subprocess
 import sys
@@ -24,25 +23,11 @@ def config(path):
 
 
 def resolve_build(root):
-    """Locate the OpenWrt build tree on the container or the host.
-
-    The repo's build/openwrt symlink is written for one environment (e.g.
-    <PRIVATE_LOCAL_PATH> inside the container), so it may dangle where the script
-    is invoked (e.g. on the host with the tree at ~/Development/hermes/...).
-    """
+    """Locate the OpenWrt build tree in the repo or via an explicit override."""
     candidates = [root / "build/openwrt"]
     override = os.environ.get("SEAGATE_BUILD_DIR")
     if override:
         candidates.append(pathlib.Path(override))
-    candidates.append(pathlib.Path.home() / "Development/hermes/seagate-build/openwrt")
-    sudo_user = os.environ.get("SUDO_USER")
-    if sudo_user:
-        try:
-            candidates.append(pathlib.Path(pwd.getpwnam(sudo_user).pw_dir) /
-                              "Development/hermes/seagate-build/openwrt")
-        except KeyError:
-            pass
-    candidates.append(pathlib.Path("<PRIVATE_LOCAL_PATH>"))
     for candidate in candidates:
         try:
             if ((candidate / ".config").is_file() and
@@ -50,8 +35,8 @@ def resolve_build(root):
                 return candidate
         except OSError:
             pass
-    raise ValueError("OpenWrt build tree not found; looked for a configured "
-                     "tree in: " + ", ".join(str(c) for c in candidates))
+    raise ValueError("OpenWrt build tree not found; set SEAGATE_BUILD_DIR or "
+                     "build it under the repository's build/ directory")
 
 
 def main():

@@ -16,8 +16,8 @@ This script produces a flashable replacement for the SPI-UBoot partition
 input image is the known stock U-Boot, patches exactly one instruction,
 and reports the SHA-256 of the result.
 
-The stock image used as input is `spi/mtd0.bin` inside
-<PRIVATE_LOCAL_PATH> (sha256
+The stock image used as input is `spi/mtd0.bin` inside the captured
+recovery-metadata archive (sha256
 37fa0b75e63b2532b28d80227af401b1d86e309402619673fc62fc2f61c53d52).  The
 same bytes can be read from the device: `dd if=/dev/mtd0 of=mtd0.bin
 bs=4096`.

@@ -8,3 +8,6 @@ out/
 
 # Raw per-device discovery captures (keep curated .md docs, ignore logs)
 docs/*.log
+__pycache__/
+*.py[cod]
+docs/PXL_*.jpg
