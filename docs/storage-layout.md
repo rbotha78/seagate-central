@@ -220,3 +220,12 @@ disk (also added to `openwrt/config/packages.txt` for future images).
 Partitions 1–7 are unchanged (Kernel_1 in sda1, OpenWrt root in sda3;
 sda4/5/6/7 still hold the stock slot/Config/Swap/Update data, unused by
 OpenWrt).
+
+Since 2027-01-01 the two stock slots carry OpenWrt A/B updates:
+slot 1 = `/dev/sda1` (ext2, `uImage` file) + `/dev/sda3` (ext4 root) and
+slot 2 = `/dev/sda2` (ext2) + `/dev/sda4` (ext4 root). `sysupgrade` writes the
+inactive slot (`docs/stock-update-mechanism.md`), switches with the U-Boot env
+`current_kernel`, resets `num_boot_tries` on each successful boot
+(`/etc/init.d/seagate-bootslot`) and restores the configuration via
+`/sysupgrade.tgz`.  OpenWrt never writes the SPI U-Boot (mtd0); only the
+`current_kernel`/`num_boot_tries` environment variables are changed.

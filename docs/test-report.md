@@ -366,3 +366,8 @@ The boot-success hook also normalises the previously stuck env state: the
 unit had `current_kernel=kernel2` with `num_boot_tries` climbing every boot
 (booting OpenWrt only via U-Boot's failover branch); after the first boot
 of this firmware `current_kernel=kernel1`, `num_boot_tries=0`.
+
+Not exercised: clicking through the LuCI "Flash image…" dialog itself (no
+interactive LuCI login in the test). `/sbin/sysupgrade` and
+`/usr/libexec/validate_firmware_image` — the same tools LuCI calls — were
+tested and accept the image (`valid: true`).
