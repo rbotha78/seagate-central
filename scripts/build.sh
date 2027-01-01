@@ -73,6 +73,13 @@ required=(
   "openwrt/files/lib/functions/seagate-swap.sh"
   "openwrt/files/etc/board.d/01-seagate-network"
   "openwrt/files/etc/uci-defaults/11-seagate-dhcp"
+  "openwrt/files/usr/bin/seagate-smart-sampler"
+  "openwrt/files/etc/init.d/seagate-smart"
+  "openwrt/files/etc/rc.d/S90seagate-smart"
+  "openwrt/files/usr/share/luci/menu.d/seagate.json"
+  "openwrt/files/usr/share/rpcd/acl.d/seagate.json"
+  "openwrt/files/www/luci-static/resources/view/status/include/26_smart.js"
+  "openwrt/files/www/luci-static/resources/view/status/smart.js"
   "openwrt/patches/host/100-inode-bitmap-padding.patch"
 )
 for f in "${required[@]}"; do
@@ -190,6 +197,45 @@ fi
 # --- 9. defconfig + build ------------------------------------------------------
 log "Running make defconfig ..."
 ( cd "$OPENWRT_DIR" && make defconfig )
+
+# --keep-config preserves a tuned .config, but packages added to packages.txt
+# must still end up in the image.  Re-enable any listed package that the kept
+# config explicitly disabled (e.g. "# CONFIG_PACKAGE_smartd is not set" while
+# the image profile still lists it in DEFAULT_PACKAGES), then re-run defconfig.
+re_enabled=()
+while IFS= read -r line || [[ -n "$line" ]]; do
+  line="${line%%#*}"
+  line="${line#"${line%%[![:space:]]*}"}"
+  line="${line%"${line##*[![:space:]]}"}"
+  [[ -n "$line" ]] || continue
+  if grep -q "^CONFIG_PACKAGE_${line}=y$" "$OPENWRT_DIR/.config"; then
+    continue
+  elif grep -q "^# CONFIG_PACKAGE_${line} is not set$" "$OPENWRT_DIR/.config"; then
+    # Explicitly disabled but listed in packages.txt (e.g. a kept .config that
+    # disabled smartd while the image profile still lists it as a default).
+    re_enabled+=("$line")
+    sed -i "s|^# CONFIG_PACKAGE_${line} is not set\$|CONFIG_PACKAGE_${line}=y|" "$OPENWRT_DIR/.config"
+  elif grep -q "^CONFIG_PACKAGE_${line}=" "$OPENWRT_DIR/.config"; then
+    re_enabled+=("$line")
+    sed -i "s|^CONFIG_PACKAGE_${line}=.*|CONFIG_PACKAGE_${line}=y|" "$OPENWRT_DIR/.config"
+  elif grep -q "^CONFIG_DEFAULT_${line}=y$" "$OPENWRT_DIR/.config"; then
+    # Installed through the image profile DEFAULT_PACKAGES; defconfig keeps
+    # the selection as CONFIG_DEFAULT_<name> only.
+    continue
+  else
+    re_enabled+=("$line")
+    echo "CONFIG_PACKAGE_${line}=y" >> "$OPENWRT_DIR/.config"
+  fi
+done < "$REPO_ROOT/openwrt/config/packages.txt"
+if (( ${#re_enabled[@]} > 0 )); then
+  log "Re-enabled packages listed in packages.txt: ${re_enabled[*]}"
+  ( cd "$OPENWRT_DIR" && make defconfig )
+fi
+for line in "${re_enabled[@]}"; do
+  grep -q "^CONFIG_PACKAGE_${line}=y$" "$OPENWRT_DIR/.config" || \
+    grep -q "^CONFIG_DEFAULT_${line}=y$" "$OPENWRT_DIR/.config" || \
+    { echo "build.sh: package from packages.txt not selected in .config: $line" >&2; exit 1; }
+done
 
 if [[ $DO_BUILD -eq 1 ]]; then
   log "Building OpenWrt with $JOBS jobs (this takes a while) ..."

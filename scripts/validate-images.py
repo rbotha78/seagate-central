@@ -130,7 +130,13 @@ def main():
                      "lib/functions/seagate-swap.sh",
                      "etc/uci-defaults/13-seagate-smartd",
                      "etc/board.d/01-seagate-network",
-                     "etc/uci-defaults/11-seagate-dhcp"):
+                     "etc/uci-defaults/11-seagate-dhcp",
+                     "usr/bin/seagate-smart-sampler",
+                     "etc/init.d/seagate-smart",
+                     "usr/share/luci/menu.d/seagate.json",
+                     "usr/share/rpcd/acl.d/seagate.json",
+                     "www/luci-static/resources/view/status/include/26_smart.js",
+                     "www/luci-static/resources/view/status/smart.js"):
             expected = (root / "openwrt/files" / name).read_bytes()
             require((extracted / name).read_bytes() == expected,
                     "Rootfs does not contain current configuration: " + name)

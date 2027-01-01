@@ -193,5 +193,80 @@ class FstabStateTests(unittest.TestCase):
             self.assertTrue(marker.exists())
 
 
+class SmartSamplerTests(unittest.TestCase):
+    """Exercise usr/bin/seagate-smart-sampler with a stub smartctl."""
+
+    def run_sampler(self, workdir, smartctl_body, env_extra=None, previous=None):
+        bin_dir = workdir / "bin"
+        bin_dir.mkdir(exist_ok=True)
+        stub = bin_dir / "smartctl"
+        stub.write_text("#!/bin/sh\n" + smartctl_body)
+        stub.chmod(0o755)
+        state = workdir / "state.json"
+        if previous is not None:
+            state.write_text(previous)
+        env = dict(os.environ, PATH=f"{bin_dir}:{os.environ['PATH']}",
+                   SEAGATE_SMART_STATE=str(state), **(env_extra or {}))
+        subprocess.run(["sh", str(ROOT / "openwrt/files/usr/bin/seagate-smart-sampler"),
+                        "--once"], env=env, check=True)
+        return json.loads(state.read_text()), state
+
+    @staticmethod
+    def _smart_output(temp):
+        return (
+            'cat <<EOF\n'
+            'SMART overall-health self-assessment test result: PASSED\n'
+            'ID# ATTRIBUTE_NAME FLAG VALUE WORST THRESH TYPE UPDATED WHEN_FAILED RAW_VALUE\n'
+            '  5 Reallocated_Sector_Ct 0x0033 252 252 010 Pre-fail Always - 0\n'
+            '  9 Power_On_Hours 0x0032 100 100 000 Old_age Always - 1234h+30m\n'
+            '194 Temperature_Celsius 0x0002 064 064 000 Old_age Always - %s (Min/Max 19/31)\n'
+            '197 Current_Pending_Sector 0x0032 100 100 000 Old_age Always - 0\n'
+            '198 Offline_Uncorrectable 0x0032 100 100 000 Old_age Always - 0\n'
+            '199 UDMA_CRC_Error_Count 0x0036 100 100 000 Old_age Always - 4\n'
+            'EOF\n' % temp
+        )
+
+    def test_live_sample_parses_fields_and_history(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            data, state = self.run_sampler(pathlib.Path(tmp), self._smart_output(28))
+            self.assertEqual(data["health"], "PASSED")
+            self.assertEqual(data["temp"], 28)
+            self.assertEqual(data["reallocated"], 0)
+            self.assertEqual(data["pending"], 0)
+            self.assertEqual(data["uncorrectable"], 0)
+            self.assertEqual(data["crc"], 4)
+            self.assertEqual(data["power_on_hours"], 1234)
+            self.assertFalse(data["standby"])
+            self.assertEqual(data["history"][-1][1], 28)
+            self.assertTrue(pathlib.Path(str(state) + ".history").exists())
+
+    def test_standby_keeps_previous_health_and_counters(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            workdir = pathlib.Path(tmp)
+            live, _ = self.run_sampler(workdir, self._smart_output(30))
+            standby_stub = ('echo "Device is in STANDBY mode, exit(2)"\n'
+                            'exit 2\n')
+            data, state = self.run_sampler(workdir, standby_stub)
+            self.assertTrue(data["standby"])
+            self.assertIsNone(data["temp"])
+            self.assertEqual(data["health"], "PASSED")
+            self.assertEqual(data["power_on_hours"], live["power_on_hours"])
+            self.assertEqual(data["crc"], live["crc"])
+            self.assertEqual(data["history"], live["history"])
+            self.assertTrue(data["time"] >= live["time"])
+
+    def test_history_ring_is_trimmed_to_max_points(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            workdir = pathlib.Path(tmp)
+            for temp in (31, 33, 29, 35):
+                data, state = self.run_sampler(
+                    workdir, self._smart_output(temp),
+                    env_extra={"SEAGATE_SMART_MAX_POINTS": "3"})
+            temps = [point[1] for point in data["history"]]
+            self.assertEqual(temps, [33, 29, 35])
+            lines = pathlib.Path(str(state) + ".history").read_text().splitlines()
+            self.assertEqual([line.split()[1] for line in lines], ["33", "29", "35"])
+
+
 if __name__ == "__main__":
     unittest.main()

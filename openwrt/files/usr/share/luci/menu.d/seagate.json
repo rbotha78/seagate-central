@@ -1,0 +1,13 @@
+{
+	"admin/status/realtime/smart": {
+		"title": "Disk Temperature",
+		"order": 5,
+		"action": {
+			"type": "view",
+			"path": "status/smart"
+		},
+		"depends": {
+			"acl": [ "luci-mod-status-realtime", "seagate-smart" ]
+		}
+	}
+}

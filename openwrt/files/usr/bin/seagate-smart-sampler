@@ -1,0 +1,130 @@
+#!/bin/sh
+#
+# Seagate Central disk SMART sampler.
+#
+# Polls the internal SATA disk with smartctl and publishes a compact JSON
+# snapshot to /tmp/seagate-smart.json, consumed by the LuCI overview include
+# (26_smart.js) and the "Disk Temperature" realtime graph (status/smart.js):
+#
+#   {"time":<epoch>,"device":"/dev/sda","exit":<rc>,"standby":false,
+#    "health":"PASSED","temp":28,"reallocated":0,"pending":0,
+#    "uncorrectable":0,"crc":4,"power_on_hours":2,
+#    "history":[[<epoch>,<temp>],...]}
+#
+# smartctl is run with `-n standby` so a sleeping disk is not spun up; such a
+# sample carries standby=true and temp=null while health and the attribute
+# counters are carried over from the previous snapshot.  Temperature history
+# is kept in a plain text ring (one "epoch temp" line per sample, newest last)
+# next to the JSON state and is trimmed to SEAGATE_SMART_MAX_POINTS entries.
+#
+# Started as a procd service by /etc/init.d/seagate-smart.  `--once` takes a
+# single sample and exits (host tests / manual runs).
+
+DEV="${SEAGATE_SMART_DEV:-/dev/sda}"
+STATE="${SEAGATE_SMART_STATE:-/tmp/seagate-smart.json}"
+INTERVAL="${SEAGATE_SMART_INTERVAL:-20}"
+MAX_POINTS="${SEAGATE_SMART_MAX_POINTS:-120}"
+
+HIST="$STATE.history"
+
+sample() {
+	local now out rc tmp
+
+	now="$(date +%s)"
+	tmp="$STATE.tmp"
+	out="$(smartctl -n standby -H -A "$DEV" 2>&1)"
+	rc=$?
+	rm -f "$tmp" "$HIST.tmp"
+
+	printf '%s\n' "$out" | awk -v now="$now" -v dev="$DEV" -v rc="$rc" \
+		-v hist="$HIST" -v histtmp="$HIST.tmp" -v tmp="$tmp" \
+		-v state="$STATE" -v max="$MAX_POINTS" '
+		function num(s, t) {
+			t = s
+			sub(/[^0-9].*$/, "", t)
+			return (t == "" ? "" : t + 0)
+		}
+		# Pull a field ("key":value) out of the previous JSON snapshot.
+		function jval(text, key, dflt) {
+			if (match(text, "\"" key "\":[^,}]*")) {
+				m = substr(text, RSTART + length(key) + 3, RLENGTH - length(key) - 3)
+				if (m != "" && m != "null")
+					return m
+			}
+			return dflt
+		}
+		/Device is in STANDBY mode/ { standby = 1 }
+		/overall-health/ { health = $NF }
+		$1 ~ /^[0-9]+$/ {
+			if ($1 == 5)        realloc = num($10)
+			else if ($1 == 9)   poh = num($10)
+			else if ($1 == 194) temp = num($10)
+			else if ($1 == 197) pending = num($10)
+			else if ($1 == 198) uncorr = num($10)
+			else if ($1 == 199) crc = num($10)
+		}
+		END {
+			prev = ""
+			if (standby) {
+				while ((getline line < state) > 0)
+					prev = prev line
+				close(state)
+			}
+
+			health_j = (health != "") ? "\"" health "\"" \
+				: jval(prev, "health", "\"UNKNOWN\"")
+
+			n = 0
+			while ((getline line < hist) > 0)
+				if (line ~ /^[0-9]+ [0-9]+$/)
+					lines[n++] = line
+			close(hist)
+
+			if (temp != "") {
+				lines[n] = now " " temp
+				n++
+			}
+
+			start = (n > max) ? n - max : 0
+			if (temp != "" && start < n) {
+				printf "" > histtmp
+				for (i = start; i < n; i++)
+					print lines[i] > histtmp
+				close(histtmp)
+			}
+
+			for (i = start; i < n; i++) {
+				split(lines[i], p, " ")
+				hist_json = hist_json \
+					(hist_json == "" ? "" : ",") "[" p[1] "," p[2] "]"
+			}
+
+			printf "{\"time\":%s,\"device\":\"%s\",\"exit\":%d,\"standby\":%s,\"health\":%s,\"temp\":%s,\"reallocated\":%s,\"pending\":%s,\"uncorrectable\":%s,\"crc\":%s,\"power_on_hours\":%s,\"history\":[%s]}\n", \
+				now, dev, rc, (standby ? "true" : "false"), health_j, \
+				(temp != "" ? temp : "null"), \
+				(realloc != "" ? realloc : jval(prev, "reallocated", "null")), \
+				(pending != "" ? pending : jval(prev, "pending", "null")), \
+				(uncorr != "" ? uncorr : jval(prev, "uncorrectable", "null")), \
+				(crc != "" ? crc : jval(prev, "crc", "null")), \
+				(poh != "" ? poh : jval(prev, "power_on_hours", "null")), \
+				hist_json > tmp
+			close(tmp)
+		}
+	'
+
+	[ -f "$tmp" ] && mv -f "$tmp" "$STATE"
+	[ -f "$HIST.tmp" ] && mv -f "$HIST.tmp" "$HIST"
+	return 0
+}
+
+case "$1" in
+	--once)
+		sample
+		;;
+	*)
+		while :; do
+			sample
+			sleep "$INTERVAL"
+		done
+		;;
+esac

@@ -1,0 +1,18 @@
+#!/bin/sh /etc/rc.common
+#
+# Disk SMART status sampler for the LuCI overview panel and the realtime
+# "Disk Temperature" graph.  Publishes /tmp/seagate-smart.json through
+# /usr/bin/seagate-smart-sampler (see that script for the file format).
+
+START=90
+
+USE_PROCD=1
+
+start_service() {
+	procd_open_instance
+	procd_set_param command /usr/bin/seagate-smart-sampler
+	procd_set_param respawn 3600 5 5
+	procd_set_param stdout 0
+	procd_set_param stderr 0
+	procd_close_instance
+}

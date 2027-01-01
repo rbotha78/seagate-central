@@ -272,3 +272,18 @@ the disk; alert delivery was not tested. Fresh installations enable
 `/dev/sda6` swap only if it is identified as swap with a valid UUID; restored
 fstab settings are retained. Fresh-install swap detection still requires
 on-device verification.
+
+Because the 1-bay board has no readable temperature sensor for the CPU, disk
+temperature is monitored instead. `/usr/bin/seagate-smart-sampler` (started by
+`/etc/init.d/seagate-smart`, `S90seagate-smart`) samples `smartctl -n standby`
+every 20 s and publishes `/tmp/seagate-smart.json`: health, temperature,
+power-on hours, reallocated/pending/uncorrectable sectors, UDMA CRC errors and
+a temperature history ring of up to 120 points (about 40 minutes). A sleeping
+disk is not spun up; those samples keep the previous health and counters with
+`temp: null`. LuCI shows the snapshot in a **Disk (SMART)** panel on the
+Status → Overview page (`www/luci-static/resources/view/status/include/26_smart.js`)
+and as a **Disk Temperature** graph under Status → Realtime Graphs, polled
+every 5 s from the same JSON
+(`www/luci-static/resources/view/status/smart.js`, menu entry in
+`usr/share/luci/menu.d/seagate.json`, ACL in `usr/share/rpcd/acl.d/seagate.json`).
+The existing `smartd` still logs SMART warnings to the system log.

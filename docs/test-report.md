@@ -552,3 +552,69 @@ enabled and `urngd` was running. The NAS was not rebooted during inspection,
 so persistence and warnings on the next boot have not been verified. Later
 initialization does not establish whether any earlier security-sensitive
 values were affected.
+## Disk SMART readout in LuCI: overview panel and temperature graph (2027-01-01)
+
+The CNS3420 1-bay board has no readable temperature sensor for the CPU (no
+hwmon device; the ADT7473 at I2C 0x2e does not answer even when bit-banged),
+so disk temperature is the only thermal signal available.
+
+- **Sampler:** `/usr/bin/seagate-smart-sampler` (procd service
+  `/etc/init.d/seagate-smart`, `S90seagate-smart`, respawn 5 s) runs
+  `smartctl -n standby -H -A /dev/sda` every `SEAGATE_SMART_INTERVAL` (20 s)
+  and atomically writes `/tmp/seagate-smart.json`. Fields: `time`, `device`,
+  `exit`, `standby`, `health`, `temp`, `reallocated`, `pending`,
+  `uncorrectable`, `crc`, `power_on_hours`, `history` (list of
+  `[epoch, temp]`, ring trimmed to `SEAGATE_SMART_MAX_POINTS`, default 120
+  = 40 min). `-n standby` keeps a sleeping disk asleep; such a sample has
+  `standby: true`, `temp: null` and carries health/counters over from the
+  previous snapshot. `--once` takes a single sample.
+- **Verification on the running NAS (2027-01-01):** sampler deployed to
+  `/usr/bin` and started by `/etc/init.d/seagate-smart`; first sample
+  `{"health":"PASSED","temp":28,"reallocated":0,"pending":0,"uncorrectable":0,"crc":4,"power_on_hours":2}`;
+  a second sample 22 s later showed `history:[[…,28],[…,29]]`; `ubus call file
+  read /tmp/seagate-smart.json` returned the snapshot (ACL works).
+  A stub-`smartctl` standby sample kept `health: PASSED`, `power_on_hours: 2`,
+  `crc: 4` with `temp: null`; a 4-sample run with `SEAGATE_SMART_MAX_POINTS=3`
+  left exactly 3 history points (`33,29,35`) in both JSON and the
+  `.history` ring file. Busybox `awk` on the device is the target shell —
+  a C-style `/* */` comment inside the awk program made busybox `awk` fail
+  with `awk: bad regex` and was replaced by `#`.
+- **LuCI:** overview panel
+  `/www/luci-static/resources/view/status/include/26_smart.js` (auto-discovered
+  from the include directory by `status/index.js`; title "Disk (SMART)":
+  drive + health colour, temperature, power-on hours, reallocated/pending/
+  uncorrectable, UDMA CRC) and realtime graph view
+  `/www/luci-static/resources/view/status/smart.js` (menu entry
+  `admin/status/realtime/smart`, "Disk Temperature", order 5, ACLs
+  `luci-mod-status-realtime` + `seagate-smart`, ACL file
+  `/usr/share/rpcd/acl.d/seagate.json` allowing `read` on
+  `/tmp/seagate-smart.json`, polling every 5 s, 120-point SVG graph).
+  No LuCI package files were modified. Both JS files pass `node --check`.
+  Files were copied to the running box and rpcd was reloaded; the page was
+  **not yet rendered in a browser** — the browser-visible result is verified
+  after the next flash.
+- **Host tests:** `scripts/test-firmware-host.py` gained
+  `SmartSamplerTests` (live parse, standby carry-over, ring trimming);
+  12 tests pass. `validate-images.py` now checks the sampler, init script,
+  menu/ACL JSON and the two JS views byte-for-byte in both squashfs and ext4
+  rootfs; `build.sh` requires them in the source tree.
+- **Build selection bug found while validating this image:** the first
+  rebuild after the previous flash produced a rootfs without the `smartd`
+  package — the kept `build/openwrt/.config` had `# CONFIG_PACKAGE_smartd is
+  not set` (the image profile still lists it in `DEFAULT_PACKAGES` as
+  `CONFIG_DEFAULT_smartd=y`), so even with `--keep-config` the package was
+  silently dropped (validation failed with `Missing rootfs package: smartd`).
+  `scripts/build.sh` now re-enables every `packages.txt` entry that the kept
+  `.config` disabled or made a module, re-runs `make defconfig` when it
+  changed anything, and fails the build if a listed package is still not
+  selected (a profile default `CONFIG_DEFAULT_<name>=y` counts as selected).
+  The sync loop was checked against a synthetic `.config` (disabled → `=y`,
+  default-only → untouched, absent → appended, `=m` → `=y`).
+- **Rebuilt and validated image (2027-01-01 16:31 UTC):** ext4 sysupgrade
+  `b0014e22c60601cf2a07cac50e1635e48c714bb0fc810df93996632452ab1e7f`,
+  kernel `c8e8a4717bd615ae5c5a9327af5f0881b579317473b0da9f89fc4e20ffd02fe5`,
+  rootfs-ext4 `49f99af2fd9583f782913b96c9f71939ba700f18b2aa98558deee6bf9ca973e0`,
+  rootfs-squashfs `b32c9ee916c6ba7fa944c9301083c02cb3bf12a7391b9aed3324b7cd98ce056e`,
+  squashfs-sysupgrade `b555ee122ce98903ebfd6cbcf0233161b87b668ce498ee94cdd21f71c8fbf574`.
+  `validate-images.py` passed, including the new byte-for-byte checks for the
+  sampler, init script, menu/ACL JSON and both LuCI JS files.

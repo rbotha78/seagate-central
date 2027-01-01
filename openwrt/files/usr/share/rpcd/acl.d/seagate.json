@@ -1,0 +1,10 @@
+{
+	"seagate-smart": {
+		"description": "Grant access to Seagate Central disk SMART status",
+		"read": {
+			"file": {
+				"/tmp/seagate-smart.json": [ "read" ]
+			}
+		}
+	}
+}
