@@ -367,7 +367,12 @@ unit had `current_kernel=kernel2` with `num_boot_tries` climbing every boot
 (booting OpenWrt only via U-Boot's failover branch); after the first boot
 of this firmware `current_kernel=kernel1`, `num_boot_tries=0`.
 
-Not exercised: clicking through the LuCI "Flash image…" dialog itself (no
-interactive LuCI login in the test). `/sbin/sysupgrade` and
-`/usr/libexec/validate_firmware_image` — the same tools LuCI calls — were
-tested and accept the image (`valid: true`).
+Also verified via the LuCI "Flash image…" dialog (user upload, 2027-01-01
+10:37): the box rebooted into slot 2 (`root=/dev/sda4 rootwait`),
+`seagate-bootslot` logged `booted kernel2 (env: current_kernel=kernel2
+num_boot_tries=1) -> current_kernel=kernel2 num_boot_tries=0`, config
+restored (hostname `<PRIVATE_NAS_HOSTNAME>`, IP <PRIVATE_LAN_IP>, Samba `nas` user +
+`[Public]` → `/srv/data/Public`, `/srv/data` 453.4 GiB, root 1.0 GiB, LED 1),
+`/tmp/sysinfo/board_name` = `seagate-central`, `/sysupgrade.tgz` consumed,
+smbd listening on 139/445.  Both slots now carry the final build
+(`4496613e…` ext4 sysupgrade).
