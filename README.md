@@ -167,24 +167,29 @@ The stock spare control test did not obtain a DHCP lease; reinstalling the
 original disk restored normal boot. The user subsequently authorized a
 spare-only OpenWrt experiment. `scripts/prepare-openwrt-test-disk.py` uses the
 stock preparation report, uses a private workspace under the invoking user's
-home, preserves the GPT/data volume and untouched
-partitions, and replaces only the boot filesystem's `uImage` and partition 3.
-It expands and checks a private rootfs copy, adds a test SSH public key, and
-sets a random root password on a fresh spare; use SSH-key access and run
-`passwd` after the first login before using LuCI. On a reinstall it captures
-the existing installation's configuration into an OpenWrt sysupgrade-style
+home, preserves the GPT/data volume and untouched partitions, and installs
+OpenWrt into **both A/B slots**: the same kernel `uImage` into the ext2
+partitions 1 and 2, and the same expanded rootfs into partitions 3 and 4.
+The boot slot is selected by the SPI U-Boot environment (`current_kernel`),
+which the disk does not record, so installing only slot 1 could leave the
+board booting an old slot 2. It expands and checks a private rootfs copy,
+adds a test SSH public key, and sets a random root password on a fresh spare;
+use SSH-key access and run `passwd` after the first login before using LuCI.
+On a reinstall it reads configuration from the newer of the two OpenWrt
+rootfs partitions (3 or 4) into an OpenWrt sysupgrade-style
 backup (`sysupgrade.tgz`: `/etc/config`, `/etc/dropbear`, `/etc/shadow` and
-the rest of the keep list) out of partition 3 and places it in the new rootfs;
-the preinit hook `80_mount_root` restores it on first boot, so all LuCI
-settings (hostname, network, firewall, samba, …) and the SSH host keys / root
-password survive a reinstall. The board uci-defaults scripts are idempotent,
+the rest of the keep list) and places it in the new rootfs; the preinit hook
+`80_mount_root` restores it on first boot, so all LuCI settings (hostname,
+network, firewall, samba, …) and the SSH host keys / root password survive a
+reinstall. The board uci-defaults scripts are idempotent,
 so they do not overwrite restored values. SSH host keys and the root password
 hash are additionally injected directly (fallback for a fresh spare, which
 gets dropbear-generated host keys plus the random password). Original build
 artifacts are not modified.
 Without `--write USB_ID`, it prepares/checks copies without disk writes.
-With explicit authorization, it verifies both complete partition readbacks
-and post-lock cleanup. This is still a hardware experiment, not proof of boot.
+With explicit authorization, it writes and verifies complete readbacks of
+partitions 1–4 and the post-lock cleanup. This is still a hardware experiment,
+not proof of boot.
 
 ## Firmware upgrades (LuCI / sysupgrade, A/B slots)
 

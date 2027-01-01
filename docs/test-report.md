@@ -202,7 +202,8 @@ running box; after the 18:52 flash the LED reads back `current state: 1`
 `scripts/prepare-openwrt-test-disk.py` captures the previous installation's
 configuration across a flash: it tars the OpenWrt keep list (`/etc/config/`,
 `/etc/dropbear/`, `/etc/shadow`, `/etc/passwd`, `/etc/group`, `/etc/samba`,
-uhttpd certs, crontabs, …) out of the old partition 3 into a
+uhttpd certs, crontabs, …) out of the newer OpenWrt rootfs partition (3 or 4
+— the active slot lives in the SPI U-Boot env, not on the disk) into a
 `sysupgrade.tgz` placed at the root of the new rootfs image; preinit's
 `80_mount_root` hook restores it on first boot (the standard `sysupgrade -b`
 restore path, `/etc/init.d/done` removes the tar). LuCI settings — hostname,
@@ -221,6 +222,19 @@ consumed — box back at <PRIVATE_LAN_IP>. (The report's
 `preserved_ssh_host_keys` was empty because the fallback detector looked for
 PEM text; dropbear keys are binary, detector fixed — the tar carried them in
 any case.)
+
+A/B install (A/B update model): the installer now writes **both** slots —
+the prepared kernel `uImage` into partitions 1 and 2, the same checked rootfs
+image into partitions 3 and 4 — instead of only slot 1. Because U-Boot's
+`current_kernel` in the SPI environment selects the booted slot and the disk
+does not record it, a slot-1-only reinstall could be ignored when the board
+was booting slot 2. The install report now carries `config_source_partition`
+(3 or 4, chosen by the newer `/etc/shadow` mtime among partitions that hold
+an OpenWrt rootfs; `null` on a fresh spare), and all four partition readbacks
+are verified in `checks`. Helper functions (slot selection, config backup,
+kernel-slot image build) are covered by a synthetic ext2/ext4 host test;
+the full installer still needs the NAS bare disk on the host to run
+end-to-end (it refuses anything but a `/dev/disk/by-id/usb-*` link).
 
 ## Install
 
