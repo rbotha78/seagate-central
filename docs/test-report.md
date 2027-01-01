@@ -147,7 +147,7 @@ set:
 | DHCP | `ifstatus lan` up, <PRIVATE_LAN_IP>/24, gw <PRIVATE_LAN_IP>; stock client-id `01:<MAC>` via `12-seagate-clientid` (OpenWrt default DUID-derived id gave a different lease) |
 | SSH (dropbear) | test key login from host works |
 | LuCI | login works with a root password set via `passwd` (installer randomizes the hash; no default password) |
-| SMB (`samba4`) | `<PRIVATE_NETWORK_SHARE>` guest share over `/srv/data`. Note: `smb.conf` `interfaces=<ip>` is generated at start — after an IP change run `/etc/init.d/samba4 restart` |
+| SMB (`samba4`) | `<PRIVATE_NETWORK_SHARE>` share over `/srv/data/Public` (stock layout), guest ok + read/write. Windows 11 blocks guest logons by default → Samba user `nas` created (`smbpasswd`). Note: `smb.conf` `interfaces=<ip>` is generated at start — after an IP change run `/etc/init.d/samba4 restart` |
 | Production cleanup build | no `CONFIG_DEBUG_CNS3XXX` markers/prints; fresh install boots clean (dmesg has no debug lines); DHCP stock lease with no manual uci |
 
 Known cosmetic issues: the GPT "Alternate header not at end of disk" warning
@@ -246,7 +246,7 @@ any case.)
 |---|---|---|
 | SSH (dropbear) reachable | `ssh root@<ip>` with injected key | Passed |
 | LuCI web UI loads | `http://<PRIVATE_LAN_IP>/`, root login | Passed |
-| SMB share visible from client | guest access to `<PRIVATE_NETWORK_SHARE>` | Passed (after samba4 restart once IP settled) |
+| SMB share visible from client | access to `<PRIVATE_NETWORK_SHARE>` (guest, or user `nas` for Windows 11) | Passed (after samba4 restart once IP settled; share moved to `Public`/`/srv/data/Public` to match stock) |
 | Avahi/Bonjour discovery | mDNS responder + advertised service on the NAS (client browse untested) | Verified on box: `seagate-central.local` → <PRIVATE_LAN_IP> answered on 5353; avahi log: `Loading service file /etc/avahi/services/smb.service`, `Service "Seagate Central (seagate-central)" … successfully established`. LAN-client browse/bonjour listing untested |
 | rsync USB-backup job runs | plug USB, verify backup | ☐ |
 

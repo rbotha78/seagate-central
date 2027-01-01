@@ -5,6 +5,7 @@ import argparse
 import hashlib
 import http.cookiejar
 import json
+import os
 import pathlib
 import re
 import secrets
@@ -126,7 +127,9 @@ def prepare(root, workspace):
 
     fixtures = workspace / "fixtures"
     fixtures.mkdir(exist_ok=True)
-    (fixtures / "fixture.txt").write_bytes(FIXTURE)
+    (fixtures / "Public").mkdir(exist_ok=True)
+    os.chmod(fixtures / "Public", 0o777)
+    (fixtures / "Public" / "fixture.txt").write_bytes(FIXTURE)
     seed = workspace / "data.ext4"
     with seed.open("wb") as stream:
         stream.truncate(16 * 1024 * 1024)
@@ -256,7 +259,7 @@ def main():
             report["checks"].append({"name": "No DNS/DHCP server sockets", "result": "passed"})
             data = check("LVM data volume mounted",
                          "lvs --noheadings -o vg_name,lv_name /dev/vg1/lv1; "
-                         "grep ' /srv/data ' /proc/mounts; cat /srv/data/fixture.txt")
+                         "grep ' /srv/data ' /proc/mounts; cat /srv/data/Public/fixture.txt")
             if FIXTURE.decode().strip() not in data:
                 raise RuntimeError("Data fixture did not survive first boot")
             check("Canonical LVM alias lookup",
@@ -290,14 +293,14 @@ def main():
             download = workspace / "smb-read.txt"
             upload = workspace / "smb-write.txt"
             upload.write_text("Virtual Samba write fixture\n")
-            run([args.smbclient, "//127.0.0.1/Data", "-p", str(ports["smb"]), "-N",
+            run([args.smbclient, "//127.0.0.1/Public", "-p", str(ports["smb"]), "-N",
                  "--configfile=/dev/null", "-c",
                  'get fixture.txt "{}"; put "{}" smb-write.txt'.format(download, upload)],
                 capture_output=True, text=True, timeout=90)
             if download.read_bytes() != FIXTURE:
                 raise RuntimeError("SMB download content mismatch")
             check("Samba read/write round trip",
-                  "grep -qx 'Virtual Samba write fixture' /srv/data/smb-write.txt")
+                  "grep -qx 'Virtual Samba write fixture' /srv/data/Public/smb-write.txt")
             check("Avahi running", "pidof avahi-daemon")
             check("USB backup refuses an unmarked destination",
                   "if /usr/bin/usb-backup.sh > /tmp/virtual-backup-check.log 2>&1; "
@@ -331,7 +334,7 @@ def main():
                   "test ! -f /etc/uci-defaults/10-seagate-central; "
                   "test \"$(uci get network.lan.proto)\" = dhcp; "
                   "grep ' /srv/data ' /proc/mounts; "
-                  "grep -qx 'Virtual Samba write fixture' /srv/data/smb-write.txt")
+                  "grep -qx 'Virtual Samba write fixture' /srv/data/Public/smb-write.txt")
             report["result"] = "passed"
         finally:
             if report["result"] != "passed":

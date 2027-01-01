@@ -3,7 +3,7 @@
 # Runs once from /etc/uci-defaults during firstboot, right after 10-fstab
 # (block detect).  It:
 #   - mounts the user-data partition at /srv/data (preserving existing files)
-#   - creates an SMB/CIFS share on /srv/data (samba4)
+#   - creates an SMB/CIFS share on /srv/data/Public (samba4)
 #   - enables Avahi (Bonjour/mDNS) so the share is discoverable
 #   - sets a friendly hostname for mDNS
 #   - installs a USB hotplug backup job (rsync /srv/data -> attached USB disk)
@@ -152,8 +152,8 @@ fi
 if ! uci -q get samba4.data >/dev/null 2>&1; then
     if ! uci -q batch <<EOF
 set samba4.data=sambashare
-set samba4.data.name='Data'
-set samba4.data.path='/srv/data'
+set samba4.data.name='Public'
+set samba4.data.path='/srv/data/Public'
 set samba4.data.guest_ok='yes'
 set samba4.data.read_only='no'
 set samba4.data.browseable='yes'
