@@ -176,6 +176,18 @@ function main() {
     assert.strictEqual(legend.length, 1, 'legend current value missing');
     assert.strictEqual(legend[0].textContent, '31');
 
+    // Theme colours: the plot must not paint its own white background; text
+    // and grid follow the LuCI theme (light/dark) via CSS variables.
+    assert.ok(/background:transparent/.test(svg.getAttribute('style')),
+        'graph must use a transparent background: ' + svg.getAttribute('style'));
+    assert.ok(!/#fff|#000/i.test(svg.getAttribute('style') + ' ' +
+        collect(svg, function(n) { return n.attributes && n.attributes.style; })
+            .map(function(n) { return n.attributes.style; }).join(' ')),
+        'graph styles must not hard-code light-theme colours');
+    assert.ok(/var\(--text-color-/.test(
+        collect(svg, function(n) { return n.nodeName === 'text'; })[0].getAttribute('style')),
+        'text should follow the theme text colour');
+
     assert.strictEqual(loaded.polls.length, 1, 'expected one poll registration');
     assert.strictEqual(loaded.polls[0].interval, 5, 'poll interval should be 5 s');
 

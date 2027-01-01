@@ -648,3 +648,18 @@ so disk temperature is the only thermal signal available.
   rootfs-ext4 `4fd1e4330f33f1d761b65ed2233a788ea23a2421256f547e61952c17c7db0368`,
   rootfs-squashfs `cb5e0cd12462623c00a134174fb6800e3baff9df6aa2acdcedc86eff91224489`.
   `validate-images.py` passed (new `smart.js` embedded in both rootfs images).
+- **Graph colours follow the LuCI theme (2027-01-01):** the plot had a hard-coded
+  white background with `#333` text, which looked wrong in the dark theme.
+  The SVG root is now `background:transparent` (the shell background shows
+  through) with `var(--border-color-medium, …)` for its border; grid, plot
+  border and labels use the bootstrap theme's CSS variables
+  (`--text-color-high`, `--text-color-medium`, `--border-color-medium`,
+  `--border-color-high`) with light-theme fallbacks, so both light and dark
+  schemes render legibly. `test-luci-views.js` asserts the transparent
+  background, no hard-coded `#fff`/`#000` and variable-driven text colour.
+- **Rebuilt image with theme-matching graph colours (2027-01-01 17:32 UTC):**
+  ext4 sysupgrade `e1360b7ff1646f32c87d53b23232f6e4253dcc9fbde7a3c04323ea22d3b9ec5b`,
+  kernel `4294d2f6d7f169964fe45fed302b89beb766afffbccd7be8a378dd71ef1b2893`,
+  rootfs-ext4 `a509df74264c9633aed9b8319d5d30cf04ebbd8722da810ff4b05e1bd14212ea`,
+  rootfs-squashfs `2a90c3db94ef55c57f9a1df5f439fcffb4615280c6750d4bff75854f11ee51b4`.
+  `validate-images.py` passed.

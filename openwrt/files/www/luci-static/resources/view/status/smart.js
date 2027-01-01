@@ -53,7 +53,7 @@ return view.extend({
 		// SVG child elements never render.
 		var svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
 		svg.setAttribute('id', 'smart-graph');
-		svg.setAttribute('style', 'display:block;width:100%;height:300px;border:1px solid #000;background:#fff');
+		svg.setAttribute('style', 'display:block;width:100%;height:300px;border:1px solid var(--border-color-medium, rgba(128,128,128,0.4));background:transparent');
 
 		var legend = E('table', { 'class': 'table', 'style': 'width:100%' }, [
 			E('tr', { 'class': 'tr' }, [
@@ -123,13 +123,13 @@ return view.extend({
 
 		svg.appendChild(el('text', {
 			x: padLeft, y: padTop + 10,
-			style: 'fill:#333;font-family:sans-serif;font-size:11px'
+			style: 'fill:var(--text-color-high, currentColor);font-family:sans-serif;font-size:11px'
 		})).textContent = _('Temperature (°C)');
 
 		if (!temps.length) {
 			svg.appendChild(el('text', {
 				x: width / 2, y: height / 2,
-				style: 'fill:#666;font-family:sans-serif;font-size:13px;text-anchor:middle'
+				style: 'fill:var(--text-color-medium, currentColor);font-family:sans-serif;font-size:13px;text-anchor:middle'
 			})).textContent = state ? _('No temperature samples yet') : _('Waiting for the first SMART sample');
 		}
 		else {
@@ -153,18 +153,18 @@ return view.extend({
 				var y = scaleY(t);
 				svg.appendChild(el('line', {
 					x1: padLeft, y1: y, x2: width - 8, y2: y,
-					style: 'stroke:#ccc;stroke-width:0.5'
+					style: 'stroke:var(--border-color-medium, rgba(128,128,128,0.4));stroke-width:0.5'
 				}));
 				svg.appendChild(el('text', {
 					x: padLeft - 4, y: y + 3,
-					style: 'fill:#333;font-family:sans-serif;font-size:10px;text-anchor:end'
+					style: 'fill:var(--text-color-medium, currentColor);font-family:sans-serif;font-size:10px;text-anchor:end'
 				})).textContent = String(t);
 			}
 
 			/* plot area border */
 			svg.appendChild(el('rect', {
 				x: padLeft, y: padTop, width: plotW, height: plotH,
-				style: 'fill:none;stroke:#999;stroke-width:0.5'
+				style: 'fill:none;stroke:var(--border-color-high, rgba(128,128,128,0.6));stroke-width:0.5'
 			}));
 
 			/* right-aligned samples (newest at the right edge) */
