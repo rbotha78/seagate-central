@@ -243,7 +243,7 @@ end-to-end (it refuses anything but a `/dev/disk/by-id/usb-*` link).
 
 | Check | Method | Result |
 |---|---|---|
-| Independent backup and restoration verified | procedure to be established | ☐ |
+| Independent backup and restoration verified | procedure to be established | Passed 2027-01-01 — restore test: 64 KiB random `Public/restore-test.bin` written to `/srv/data`, backed up via `usb-backup.sh`, then copied back from `/mnt/usbbackup/backup/Public/` after deleting the source; sha256 `02b349c4…` identical on NAS, USB backup and restored copy |
 | Bootloader slot mapping verified | captured `bootcmd` loads `uImage` from partition 1; stock GPT preserved | Passed (read-only) |
 | Safe installation procedure verified | `prepare-openwrt-test-disk.py` on the spare only; original-disk installation disabled | Passed for the spare; N/A for the original disk (retired 2027-01-01, repurposed as a server direct-attach) |
 
@@ -265,7 +265,7 @@ end-to-end (it refuses anything but a `/dev/disk/by-id/usb-*` link).
 | LuCI web UI loads | `http://<PRIVATE_LAN_IP>/`, root login | Passed |
 | SMB share visible from client | access to `<PRIVATE_NETWORK_SHARE>` (guest, or user `nas` for Windows 11) | Passed (after samba4 restart once IP settled; share moved to `Public`/`/srv/data/Public` to match stock) |
 | Avahi/Bonjour discovery | mDNS responder + advertised service on the NAS; client browse | Passed — on box: `seagate-central.local` answered on 5353; avahi log: `Loading service file /etc/avahi/services/smb.service`, `Service "Seagate Central (seagate-central)" … successfully established`; client `avahi-browse` listed the advertised services (user, 2027-01-01) |
-| rsync USB-backup job runs | plug USB with `.seagate-backup-target`, verify backup | Passed 2027-01-01 — USB VBUS is GPIOA18 high (stock `/etc/init.d/usb_on`; `GPIOA18` is the USB port power switch — see new section). After GPIOA18 high, a 3.9 GB FAT32 thumbdrive enumerated on `ehci-platform` (`sd 2:0:0:0: [sdb] 7639040 512-byte logical blocks`, `sdb1 vfat`); with `.seagate-backup-target` on the root, an fstab mount at `/mnt/usbbackup` and a block `add` event, `/etc/hotplug.d/block/40-seagate-backup` logged `USB block device sdb added, scheduling backup` and `/usr/bin/usb-backup.sh` logged `backup to /mnt/usbbackup/backup finished`; rsync exit 0, 492 KiB copied, `Public/fixture.txt` + `mtd0-before.bin` present. Fixed during test: `rsync -a` exited 23 on vfat (`failed to set permissions on …/backup/Public: Operation not permitted`) → fstype-aware options (`-rt --omit-dir-times` for vfat/msdos/exfat/ntfs/ntfs3/fuseblk, `-a` otherwise). Note: hotplug misfire fixed 2027-01-01 (only `DEVTYPE=disk` USB block devices trigger; internal SATA events no longer launch it or log errors). Needs the rebuilt image (kmod-usb-ehci/usb2/ohci in packages.txt; GPIOA18 init script) flashed |
+| rsync USB-backup job runs | plug USB with `.seagate-backup-target`, verify backup | Passed 2027-01-01 — USB VBUS is GPIOA18 high (stock `/etc/init.d/usb_on`; `GPIOA18` is the USB port power switch — see new section). After GPIOA18 high, a 3.9 GB FAT32 thumbdrive enumerated on `ehci-platform` (`sd 2:0:0:0: [sdb] 7639040 512-byte logical blocks`, `sdb1 vfat`); with `.seagate-backup-target` on the root, an fstab mount at `/mnt/usbbackup` and a block `add` event, `/etc/hotplug.d/block/40-seagate-backup` logged `USB block device sdb added, scheduling backup` and `/usr/bin/usb-backup.sh` logged `backup to /mnt/usbbackup/backup finished`; rsync exit 0, 492 KiB copied, `Public/fixture.txt` + `mtd0-before.bin` present. Fixed during test: `rsync -a` exited 23 on vfat (`failed to set permissions on …/backup/Public: Operation not permitted`) → fstype-aware options (`-rt --omit-dir-times` for vfat/msdos/exfat/ntfs/ntfs3/fuseblk, `-a` otherwise). Note: hotplug misfire fixed 2027-01-01 (only `DEVTYPE=disk` USB block devices trigger; internal SATA events no longer launch it or log errors). Rebuilt image (kmod-usb-ehci/usb2/ohci, GPIOA18 init script, rsync fix, hotplug fix) flashed 2027-01-01 13:04 UTC; unattended enumeration, mount and backup verified after reboot |
 
 ## Resilience
 
@@ -499,3 +499,23 @@ num_boot_tries=0`); `seagate-usbpower: USB VBUS enabled (GPIOA18 high)`;
 `sdb` 7639040 blocks, `sdb1`; fstab auto-mounted `/dev/sdb1` on `/mnt/usbbackup`
 (vfat rw); hotplug logged `USB block device sdb added, scheduling backup` →
 `backup to /mnt/usbbackup/backup finished` at 13:05:07, fully unattended.
+
+## SMART, swap and backup restore (2027-01-01 afternoon)
+
+- **SMART:** the drive shipped with SMART disabled (`smartctl -s on /dev/sda`
+  → `SMART Enabled.`). Health PASSED, temperature 31 °C. Attributes: 0
+  reallocated sectors, 0 pending, 0 offline uncorrectable, 0 raw read errors,
+  4 UDMA CRC errors, 1 multi-zone error, 6 G-sense errors, 107,857 load cycles
+  (expected for a laptop-class disk), 624 power cycles, 743 start/stops.
+  `smartctl` 7.5 and `hdparm` are in the image; no `smartd` daemon runs
+  (poll with `smartctl -H /dev/sda`).
+- **Swap:** the stock swap partition `/dev/sda6` (1 GiB, UUID
+  `<PRIVATE_FILESYSTEM_UUID>`) was present but disabled. Enabled
+  with `uci set fstab.@swap[0].enabled=1` + `swapon`; `/sbin/block mount`
+  (the boot-time fstab service) activates it, verified after `swapoff`.
+  `10-seagate-central` now enables it by UUID on fresh installs too.
+- **Restore test:** wrote 64 KiB random `Public/restore-test.bin`, ran
+  `usb-backup.sh`, confirmed the copy in `/mnt/usbbackup/backup/Public/`
+  (sha256 `02b349c4…`), deleted the file from `/srv/data/Public/`, copied it
+  back from the backup and confirmed the same sha256. Restore verified.
+- The file `restore-test.bin` is left in `/srv/data/Public` and in the backup.

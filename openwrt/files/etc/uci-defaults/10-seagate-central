@@ -127,6 +127,23 @@ while [ "$i" -lt 32 ]; do
     i=$((i+1))
 done
 
+# Enable the stock swap partition (sda6) for headroom on 256 MiB RAM. Only
+# helpers are matched by UUID; the boot-time block service runs swapon.
+SWAP_UUID='<PRIVATE_FILESYSTEM_UUID>'
+i=0
+while [ "$i" -lt 8 ]; do
+    if [ "$(uci -q get "fstab.@swap[$i].uuid")" = "$SWAP_UUID" ]; then
+        if [ "$(uci -q get "fstab.@swap[$i].enabled")" != "1" ]; then
+            if ! uci -q set "fstab.@swap[$i].enabled='1'"; then
+                report_error "could not enable stock swap partition in fstab"
+                exit 1
+            fi
+        fi
+        break
+    fi
+    i=$((i+1))
+done
+
 if ! uci -q commit fstab; then
     report_error "could not commit the stock data volume fstab configuration"
     exit 1

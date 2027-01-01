@@ -249,8 +249,10 @@ The NAS USB port is for external drives, not connection to a computer.
 See `docs/storage-layout.md` for the observed partition map and safeguards.
 On-device status: OpenWrt runs from the spare disk (now the primary disk) and
 serves SSH, LuCI, SMB and Avahi/mDNS; A/B sysupgrade, failover rollback, a
-counted 3× reboot loop, an abrupt power-cut and an rsync USB-backup run have
-passed. The USB port needs two image pieces: the EHCI/OHCI host modules
+counted 3× reboot loop, an abrupt power-cut, an rsync USB-backup run and a
+backup restore have passed; SMART (enabled via `smartctl -s on`) reports PASSED
+and the stock 1 GiB swap partition `/dev/sda6` is enabled (headroom on 256 MiB
+RAM). The USB port needs two image pieces: the EHCI/OHCI host modules
 (`kmod-usb-ehci`, `kmod-usb2`, `kmod-usb-ohci` in `packages.txt`) and the
 `seagate-usbpower` init script, which drives GPIOA18 high to switch USB VBUS
 power (same as the stock `/etc/init.d/usb_on`). Without GPIOA18 the controller
